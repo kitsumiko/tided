@@ -36,21 +36,23 @@ When the keeper spawns a fetch worker (`internal/fetch/worker.go`):
 
 ### Request (`stdin`, single JSON object)
 
+Example single-document HTTP request (for `shape = "pages"`, `max_pages` / `include` / `exclude`
+apply while `capture` stays `"snapshot"`, `tools` is omitted, and conditional `etag` /
+`last_modified` validators are never sent; external drivers and rendered fetches likewise omit
+single-document HTTP validators):
+
 ```json
 {
   "source": "https://example.org/docs/index.html",
-  "shape": "pages",
+  "shape": "page",
   "max_bytes": 8388608,
   "host_interval_ms": 250,
   "max_concurrent": 1,
-  "max_pages": 100,
-  "include": ["^/docs/"],
-  "exclude": ["\\.pdf$"],
   "parsers": ["text", "tables", "media"],
-  "driver": "playwright",
-  "render_wait_ms": 2500,
+  "driver": "",
+  "render_wait_ms": 0,
   "capture": "package",
-  "tools": ["redirect_trace", "screenshot"],
+  "tools": ["redirect_trace"],
   "render": false,
   "browser_path": "",
   "etag": "\"v1\"",
@@ -64,7 +66,7 @@ When the keeper spawns a fetch worker (`internal/fetch/worker.go`):
 {
   "files": [
     {
-      "path": "docs/index.html",
+      "path": "index",
       "content": "<base64-encoded bytes>",
       "mime_type": "text/plain"
     }
@@ -82,10 +84,14 @@ When the keeper spawns a fetch worker (`internal/fetch/worker.go`):
 - When `error` is non-empty (for example `errored: no browser` or `disallowed by robots.txt`), the
   keeper records the attempt in `state.json`, marks the module `stale: true`, preserves any
   previous good snapshot untouched, and returns the error without crashing sibling modules.
-- When `not_modified` is `true` (HTTP `304 Not Modified` against matching `etag` or
-  `last_modified` validators), the keeper refreshes `fresh_as_of`, clears prior errors and
-  staleness, updates any returned validators, and leaves `versions`, `changed_since`, and stored
-  blobs untouched. If no stored baseline exists yet, the keeper fails closed.
+- Conditional validators (`etag`, `last_modified`) are sent and captured strictly on the initial
+  request (`hop == 0`), never on redirected hops (`hop > 0`) or `robots.txt` fetches. When
+  `not_modified` is `true` (HTTP `304 Not Modified` against a validator the keeper actually sent),
+  the keeper refreshes `fresh_as_of`, clears prior errors and staleness, updates any returned
+  validators, and leaves `versions`, `changed_since`, and stored blobs untouched. If a worker
+  returns `not_modified: true` when no validator was sent, `RunWorker` fails closed. If no stored
+  baseline exists on disk (`versions/` missing), `TouchNotModified` clears stale validators and
+  fails closed so the next poll self-heals via an unconditional GET.
 - When `files` is returned, the keeper hashes every file, persists any returned `etag` /
   `last_modified` validators, writes a new version directory only if at least one path or SHA-256
   digest changed, and updates `fresh_as_of` / `changed_since`.
