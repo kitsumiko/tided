@@ -422,4 +422,16 @@ printf '{"files":[{"path":"index","content":"aXNvbGF0ZWQgb2sK","mime_type":"text
 	if elapsed := time.Since(start); elapsed > 5*time.Second {
 		t.Fatalf("oversized worker took %s (possible stdout pipe deadlock)", elapsed)
 	}
+
+	// 4. External/untrusted worker returning not_modified=true without any request validator must fail closed.
+	unsolicited304Worker := filepath.Join(t.TempDir(), "unsolicited-304-worker.sh")
+	if err := os.WriteFile(unsolicited304Worker, []byte("#!/bin/sh\nprintf '{\"not_modified\":true}'\n"), 0o755); err != nil {
+		t.Fatalf("write unsolicited-304 worker: %v", err)
+	}
+	if _, err := RunWorker(context.Background(), unsolicited304Worker, WorkerRequest{
+		Source: m.Source,
+		Shape:  "page",
+	}); err == nil || !strings.Contains(err.Error(), "not_modified") {
+		t.Fatalf("expected fail-closed error on unsolicited worker not_modified, got %v", err)
+	}
 }

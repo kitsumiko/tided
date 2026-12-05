@@ -418,5 +418,8 @@ func RunWorker(ctx context.Context, workerBin string, req WorkerRequest) (Worker
 	if resp.Error != "" {
 		return resp, errors.New(resp.Error)
 	}
+	if resp.NotModified && strings.TrimSpace(req.ETag) == "" && strings.TrimSpace(req.LastModified) == "" {
+		return WorkerResponse{}, errors.New("fetcher process returned not_modified without conditional validator")
+	}
 	return resp, nil
 }
