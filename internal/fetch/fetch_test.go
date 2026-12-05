@@ -391,3 +391,166 @@ func TestFetchConditionalETagLastModified304AndOriginScope(t *testing.T) {
 		t.Fatalf("unexpected worker 304 response: %+v", w2)
 	}
 }
+
+func TestFetchRobotsTTLExpiry(t *testing.T) {
+	robotsHits := 0
+	allow := true
+	c, now, _ := newTestClient(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/robots.txt" {
+			robotsHits++
+			if allow {
+				return textResponse(http.StatusOK, "text/plain", "User-agent: *\nAllow: /\n"), nil
+			}
+			return textResponse(http.StatusOK, "text/plain", "User-agent: *\nDisallow: /doc\n"), nil
+		}
+		return textResponse(http.StatusOK, "text/plain", "ok"), nil
+	})
+	c.RobotsTTL = 5 * time.Minute
+
+	// 1. Initial fetch populates robots.txt cache.
+	if _, _, _, err := c.Fetch(context.Background(), "https://ttl.invalid/doc", 4096); err != nil {
+		t.Fatalf("initial fetch: %v", err)
+	}
+	if robotsHits != 1 {
+		t.Fatalf("expected 1 robots.txt fetch, got %d", robotsHits)
+	}
+
+	// 2. Fetch before TTL expiry reuses cached robots.txt (even though upstream flipped to Disallow).
+	allow = false
+	*now = now.Add(4 * time.Minute)
+	if _, _, _, err := c.Fetch(context.Background(), "https://ttl.invalid/doc", 4096); err != nil {
+		t.Fatalf("cached-TTL fetch should still succeed: %v", err)
+	}
+	if robotsHits != 1 {
+		t.Fatalf("expected cached robots.txt within TTL, got %d hits", robotsHits)
+	}
+
+	// 3. Advance clock past RobotsTTL -> must refetch robots.txt and enforce new Disallow rule.
+	*now = now.Add(2 * time.Minute)
+	if _, _, _, err := c.Fetch(context.Background(), "https://ttl.invalid/doc", 4096); err == nil || !strings.Contains(err.Error(), "robots.txt") {
+		t.Fatalf("expected robots disallow after TTL expiry, got %v", err)
+	}
+	if robotsHits != 2 {
+		t.Fatalf("expected robots.txt refetch after TTL expiry, got %d hits", robotsHits)
+	}
+}
+
+func TestFetchConditionalHopZeroStrictAndLastModifiedOnly(t *testing.T) {
+	var seenBounceFinalINM, seenBounceFinalIMS string
+	var seenRetargetTargetINM, seenRetargetTargetIMS string
+	var seenLMONlyINM, seenLMOnlyIMS string
+
+	c, _, _ := newTestClient(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host + r.URL.Path {
+		case "origin.invalid/robots.txt", "cdn.invalid/robots.txt", "bouncer.invalid/robots.txt":
+			return textResponse(http.StatusNotFound, "text/plain", ""), nil
+
+		// Cross-origin redirect whose final hop sends ETag + Last-Modified.
+		case "origin.invalid/cdn-link":
+			return redirectResponse(http.StatusFound, "https://cdn.invalid/asset"), nil
+		case "cdn.invalid/asset":
+			resp := textResponse(http.StatusOK, "text/plain", "cdn-body")
+			resp.Header.Set("ETag", `"cdn-etag-1"`)
+			resp.Header.Set("Last-Modified", "Wed, 02 Dec 2026 00:00:00 GMT")
+			return resp, nil
+
+		// A -> B -> A bounce redirect back to initialOrigin.
+		case "origin.invalid/aba-start":
+			return redirectResponse(http.StatusFound, "https://bouncer.invalid/hop"), nil
+		case "bouncer.invalid/hop":
+			return redirectResponse(http.StatusFound, "https://origin.invalid/aba-final"), nil
+		case "origin.invalid/aba-final":
+			seenBounceFinalINM = r.Header.Get("If-None-Match")
+			seenBounceFinalIMS = r.Header.Get("If-Modified-Since")
+			resp := textResponse(http.StatusOK, "text/plain", "aba-body")
+			resp.Header.Set("ETag", `"aba-final-etag"`)
+			resp.Header.Set("Last-Modified", "Wed, 02 Dec 2026 01:00:00 GMT")
+			return resp, nil
+
+		// Same-origin pointer redirect (/latest -> /v2.zip).
+		case "origin.invalid/latest":
+			return redirectResponse(http.StatusFound, "/v2.zip"), nil
+		case "origin.invalid/v2.zip":
+			seenRetargetTargetINM = r.Header.Get("If-None-Match")
+			seenRetargetTargetIMS = r.Header.Get("If-Modified-Since")
+			if seenRetargetTargetINM == `"v1-etag"` {
+				return &http.Response{
+					StatusCode: http.StatusNotModified,
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader("")),
+				}, nil
+			}
+			resp := textResponse(http.StatusOK, "application/zip", "zip-v2")
+			resp.Header.Set("ETag", `"v2-etag"`)
+			resp.Header.Set("Last-Modified", "Wed, 02 Dec 2026 02:00:00 GMT")
+			return resp, nil
+
+		// Last-Modified-only endpoint (no ETag).
+		case "origin.invalid/lm-only":
+			seenLMONlyINM = r.Header.Get("If-None-Match")
+			seenLMOnlyIMS = r.Header.Get("If-Modified-Since")
+			if seenLMOnlyIMS == "Tue, 01 Dec 2026 12:00:00 GMT" {
+				return &http.Response{
+					StatusCode: http.StatusNotModified,
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader("")),
+				}, nil
+			}
+			resp := textResponse(http.StatusOK, "text/plain", "lm-body")
+			resp.Header.Set("Last-Modified", "Tue, 01 Dec 2026 12:00:00 GMT")
+			return resp, nil
+
+		default:
+			return textResponse(http.StatusNotFound, "text/plain", ""), nil
+		}
+	})
+
+	// 1. Cross-origin redirect must NOT capture destination ETag/Last-Modified.
+	resCDN, err := c.FetchConditional(context.Background(), "https://origin.invalid/cdn-link", 4096, "", "")
+	if err != nil {
+		t.Fatalf("cross-origin redirect fetch: %v", err)
+	}
+	if resCDN.ETag != "" || resCDN.LastModified != "" {
+		t.Fatalf("captured validators across redirect hop > 0: etag=%q lm=%q", resCDN.ETag, resCDN.LastModified)
+	}
+
+	// 2. A -> B -> A bounce back to initialOrigin must NOT send validators on hop > 0 or capture final hop validators.
+	resABA, err := c.FetchConditional(context.Background(), "https://origin.invalid/aba-start", 4096, `"secret-start-etag"`, "Mon, 01 Dec 2026 00:00:00 GMT")
+	if err != nil {
+		t.Fatalf("A->B->A bounce fetch: %v", err)
+	}
+	if seenBounceFinalINM != "" || seenBounceFinalIMS != "" {
+		t.Fatalf("A->B->A bounce leaked validators on hop > 0: INM=%q IMS=%q", seenBounceFinalINM, seenBounceFinalIMS)
+	}
+	if resABA.ETag != "" || resABA.LastModified != "" {
+		t.Fatalf("A->B->A bounce captured validators on hop > 0: etag=%q lm=%q", resABA.ETag, resABA.LastModified)
+	}
+
+	// 3. Same-origin pointer retarget (/latest -> /v2.zip) must NOT send or capture validators on hop > 0.
+	resRetarget, err := c.FetchConditional(context.Background(), "https://origin.invalid/latest", 4096, `"v1-etag"`, "Mon, 01 Dec 2026 00:00:00 GMT")
+	if err != nil {
+		t.Fatalf("same-origin pointer retarget fetch: %v", err)
+	}
+	if resRetarget.NotModified || string(resRetarget.Body) != "zip-v2" {
+		t.Fatalf("same-origin redirect returned false 304 or wrong body: %+v", resRetarget)
+	}
+	if seenRetargetTargetINM != "" || seenRetargetTargetIMS != "" {
+		t.Fatalf("same-origin redirect leaked validators on hop > 0: INM=%q IMS=%q", seenRetargetTargetINM, seenRetargetTargetIMS)
+	}
+	if resRetarget.ETag != "" || resRetarget.LastModified != "" {
+		t.Fatalf("same-origin redirect captured validators on hop > 0: etag=%q lm=%q", resRetarget.ETag, resRetarget.LastModified)
+	}
+
+	// 4. Last-Modified-only conditional 304 (empty ETag) works cleanly on hop == 0.
+	resLM1, err := c.FetchConditional(context.Background(), "https://origin.invalid/lm-only", 4096, "", "")
+	if err != nil || resLM1.ETag != "" || resLM1.LastModified != "Tue, 01 Dec 2026 12:00:00 GMT" {
+		t.Fatalf("unexpected Last-Modified-only initial fetch: res=%+v err=%v", resLM1, err)
+	}
+	resLM2, err := c.FetchConditional(context.Background(), "https://origin.invalid/lm-only", 4096, "", resLM1.LastModified)
+	if err != nil || !resLM2.NotModified {
+		t.Fatalf("expected 304 on Last-Modified-only refetch, got res=%+v err=%v", resLM2, err)
+	}
+	if seenLMONlyINM != "" || seenLMOnlyIMS != "Tue, 01 Dec 2026 12:00:00 GMT" {
+		t.Fatalf("unexpected Last-Modified-only headers: INM=%q IMS=%q", seenLMONlyINM, seenLMOnlyIMS)
+	}
+}

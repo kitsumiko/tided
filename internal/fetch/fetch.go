@@ -386,7 +386,9 @@ func (c *Client) fetchRobots(ctx context.Context, start *url.URL) (string, error
 // FetchConditional retrieves rawURL while enforcing robots.txt, per-origin politeness,
 // redirect validation, and maxBytes (defaulting to MaxBytes when maxBytes <= 0).
 // When etag or lastModified is non-empty, conditional headers (If-None-Match, If-Modified-Since)
-// are attached only on requests matching rawURL's origin and never on robots.txt fetches.
+// are attached strictly on the initial request (hop == 0), never on redirected hops or robots.txt
+// fetches. Response validators (ETag, Last-Modified) are likewise captured only when the final
+// response arrives on hop == 0 so redirects never leak or replay destination validators.
 // An HTTP 304 Not Modified response returns FetchResult{NotModified: true} with any updated validators.
 func (c *Client) FetchConditional(ctx context.Context, rawURL string, maxBytes int, etag, lastModified string) (FetchResult, error) {
 	return c.FetchConditionalWithOptions(ctx, rawURL, maxBytes, etag, lastModified, false)
@@ -402,7 +404,6 @@ func (c *Client) FetchConditionalWithOptions(ctx context.Context, rawURL string,
 		return FetchResult{}, err
 	}
 	initialURL := u.String()
-	initialOrigin := originOf(u)
 	var trace *RedirectTrace
 	if recordTrace {
 		trace = &RedirectTrace{
@@ -424,7 +425,7 @@ func (c *Client) FetchConditionalWithOptions(ctx context.Context, rawURL string,
 			return FetchResult{}, err
 		}
 		reqETag, reqLM := "", ""
-		if originOf(u) == initialOrigin {
+		if hop == 0 {
 			reqETag, reqLM = etag, lastModified
 		}
 		body, status, hdr, err := c.doOnce(ctx, u, maxBytes, reqETag, reqLM)
@@ -510,13 +511,18 @@ func (c *Client) FetchConditionalWithOptions(ctx context.Context, rawURL string,
 				trace.MetaRefreshTargets, trace.JSRedirectIndicators = InspectHTMLRedirects(body, u.String())
 			}
 		}
+		var respETag, respLM string
+		if hop == 0 {
+			respETag = strings.TrimSpace(hdr.Get("ETag"))
+			respLM = strings.TrimSpace(hdr.Get("Last-Modified"))
+		}
 		return FetchResult{
 			Body:          body,
 			ContentType:   normCT,
 			FinalURL:      u.String(),
 			StatusCode:    status,
-			ETag:          strings.TrimSpace(hdr.Get("ETag")),
-			LastModified:  strings.TrimSpace(hdr.Get("Last-Modified")),
+			ETag:          respETag,
+			LastModified:  respLM,
 			RedirectTrace: trace,
 		}, nil
 	}
