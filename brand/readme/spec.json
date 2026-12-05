@@ -1,0 +1,199 @@
+{
+  "palette": "spectral-navy",
+  "palette_overrides": {
+    "bg": "#140e17",
+    "card": "#1f1623",
+    "subcard": "#241226",
+    "chip": "#2b1630",
+    "border": "#36253c",
+    "border_light": "#4f2c56",
+    "fg": "#efe9f2",
+    "muted": "#c3bbc9",
+    "dim": "#a79fae",
+    "cyan": "#f28a4a",
+    "blue": "#c084c8",
+    "violet": "#a46aa8",
+    "teal": "#7fcf8e",
+    "amber": "#e0b24a",
+    "coral": "#e86f5c"
+  },
+  "hero": {
+    "wordmark": "TIDED",
+    "eyebrow": "OPEN-CORE KNOWLEDGE ENGINE  \u00b7  LOCAL DAEMON & MCP",
+    "mark": {
+      "svg_file": "../hammerhead-animated.svg",
+      "preserve_colors": true,
+      "full_bleed": true,
+      "tile_from": "#75446f",
+      "tile_to": "#351333",
+      "tile_border": "#8d5d88"
+    },
+    "headline": [
+      "Your sources, kept current.",
+      "Served bounded."
+    ],
+    "subtitle": [
+      "Declare sites, docs, feeds, and folders in tided.toml. A single",
+      "static Go daemon fetches changes and serves bounded MCP reads."
+    ],
+    "alt": "TIDED \u2014 Your sources, kept current. Served bounded.",
+    "chips": [
+      {
+        "label": "Single Go Binary",
+        "accent": "cyan"
+      },
+      {
+        "label": "Isolated Fetchers",
+        "accent": "blue"
+      },
+      {
+        "label": "Bounded MCP",
+        "accent": "teal"
+      }
+    ],
+    "schematic": {
+      "title": "LOCAL KEEPER LOOP",
+      "left": {
+        "title": "SOURCES",
+        "sub": "tided.toml"
+      },
+      "center": {
+        "title": "KEEPER",
+        "sub1": "fetch-worker",
+        "sub2": "versioned"
+      },
+      "right": {
+        "title": "MCP",
+        "sub": "bounded"
+      },
+      "status": "sha256: verified  \u00b7  budget: enforced",
+      "status_accent": "teal",
+      "status_pulse": true
+    }
+  },
+  "nav": [
+    {
+      "label": "Quick Start",
+      "url": "#build-and-quick-start",
+      "accent": "cyan"
+    },
+    {
+      "label": "Status",
+      "url": "#status",
+      "accent": "teal"
+    },
+    {
+      "label": "Design",
+      "url": "./docs/DESIGN.md",
+      "accent": "blue"
+    },
+    {
+      "label": "Phases",
+      "url": "./docs/PHASES.md",
+      "accent": "violet"
+    },
+    {
+      "label": "tided.io",
+      "url": "https://tided.io",
+      "accent": "amber"
+    }
+  ],
+  "feature": {
+    "eyebrow": "OPEN KEEPER SUBSTRATE  \u00b7  DR-001 \u00b7 DR-002",
+    "cta": "READ DESIGN \u2197",
+    "url": "./docs/DESIGN.md",
+    "title": "Current before the question. Bounded at every read.",
+    "lead": "Isolated fetch-worker subprocesses keep only what changed on disk with full provenance.",
+    "lead_emphasis": "Complete locally for any developer or open-source project: clean-room, static, local.",
+    "pillars": [
+      {
+        "label": "01  PROVENANCE",
+        "accent": "cyan",
+        "lines": [
+          "Every read envelope",
+          "carries sha256, source,",
+          "and fresh_as_of stamps."
+        ]
+      },
+      {
+        "label": "02  ISOLATION",
+        "accent": "amber",
+        "lines": [
+          "HTTP and headless Chrome",
+          "run inside isolated JSON",
+          "fetch-worker processes."
+        ]
+      },
+      {
+        "label": "03  HARD BUDGETS",
+        "accent": "blue",
+        "lines": [
+          "Reads and grep enforce",
+          "per-day token caps with",
+          "clean refusal envelopes."
+        ]
+      },
+      {
+        "label": "04  SINGLE BINARY",
+        "accent": "teal",
+        "lines": [
+          "CGO_ENABLED=0 static Go",
+          "for macOS, Linux, and",
+          "Windows with zero cgo."
+        ]
+      }
+    ]
+  },
+  "cards": [
+    {
+      "slug": "quickstart",
+      "eyebrow": "GET STARTED",
+      "title": "Quickstart & Guides",
+      "url": "./docs/user/README.md",
+      "accent": "cyan",
+      "lines": [
+        "Offline folder demo, HTTP & pages modules,",
+        "and MCP setup for local coding agents."
+      ],
+      "footer": "DOCS  \u00b7  quickstart \u00b7 concepts \u00b7 limits"
+    },
+    {
+      "slug": "drivers",
+      "eyebrow": "DRIVER CONTRACT",
+      "title": "Pluggable Drivers",
+      "url": "./docs/design/pluggable-drivers.md",
+      "accent": "blue",
+      "lines": [
+        "Versioned stdin/stdout JSON protocol for",
+        "HTTP, Chrome, and external browser drivers."
+      ],
+      "footer": "SPEC  \u00b7  tided fetch-worker boundary"
+    },
+    {
+      "slug": "phases",
+      "eyebrow": "DELIVERY LEDGER",
+      "title": "Phases & Gates",
+      "url": "./docs/PHASES.md",
+      "accent": "teal",
+      "lines": [
+        "Authoritative YAML phase ledger paired with",
+        "executable gates under hack/acceptance/."
+      ],
+      "footer": "GATE  \u00b7  sh hack/ci.sh (local proof)"
+    },
+    {
+      "slug": "harness",
+      "eyebrow": "LOCAL MODELS",
+      "title": "Reference Harness",
+      "url": "./harness/README.md",
+      "accent": "amber",
+      "lines": [
+        "Read-only and build loops demonstrating why",
+        "bounded reads matter on small local models."
+      ],
+      "footer": "BENCH  \u00b7  grounded vs. ungrounded rows"
+    }
+  ],
+  "attribution": false,
+  "divider": true
+}

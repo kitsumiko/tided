@@ -1,0 +1,15 @@
+{
+  "schema": "acceptance/v1",
+  "note": "One gate per phase. exit 0 = met. A skeleton gate always exits 1 until the phase's gate sub-phase replaces it; hack/ci.sh pins that non-manual skeletons stay red. manual gates run only under TIDED_LAB=1 and are otherwise reported 'pending lab'.",
+  "gates": {
+    "M0": { "script": "hack/acceptance/m0.sh", "tier": "e2e", "depends_on": [], "requires": ["go", "python3", "loopback"], "manual": false, "skeleton": false },
+    "M1": { "script": "hack/acceptance/m1.sh", "tier": "e2e", "depends_on": ["M0"], "requires": ["go", "python3", "loopback"], "manual": false, "skeleton": false },
+    "M2": { "script": "hack/acceptance/m2.sh", "tier": "e2e", "depends_on": ["M1"], "requires": ["go", "python3", "loopback"], "manual": false, "skeleton": false },
+    "M2.3": { "script": "hack/acceptance/upkeep.sh", "tier": "e2e", "depends_on": ["M1"], "requires": ["go"], "manual": false, "skeleton": false },
+    "M2.4": { "script": "hack/acceptance/news.sh", "tier": "e2e", "depends_on": ["M1"], "requires": ["go", "python3", "loopback"], "manual": false, "skeleton": false },
+    "M2.5": { "script": "hack/acceptance/page_components.sh", "tier": "e2e", "depends_on": ["M2"], "requires": ["go", "python3", "loopback"], "manual": false, "skeleton": false },
+    "M2.6": { "script": "hack/acceptance/crawler_core_modes.sh", "tier": "e2e", "depends_on": ["M2.5"], "requires": ["go", "python3", "loopback"], "manual": false, "skeleton": false },
+    "M2.7": { "script": "hack/acceptance/formula_gates.sh", "tier": "e2e", "depends_on": ["M2.6"], "requires": ["go", "python3", "loopback"], "manual": false, "skeleton": false },
+    "M3": { "script": "hack/acceptance/m3.sh", "tier": "lab", "depends_on": ["M2"], "requires": ["macos-vm"], "manual": true, "skeleton": true }
+  }
+}

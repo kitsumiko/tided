@@ -1,0 +1,20 @@
+[project]
+name = "news-example"
+
+[[module]]
+name = "openssf"
+source = "https://openssf.org/feed/"
+shape = "news"
+schedule = "6h"
+
+[module.news]
+max_items = 2
+max_retained_items = 10
+max_revisions = 3
+min_interval = "1s"
+
+[budget]
+bytes_per_fetch = "2MB"
+bytes_per_read = "32KB"
+tokens_per_read = 8000
+tokens_per_day = 400000

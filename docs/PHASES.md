@@ -1,0 +1,315 @@
+# Phases
+
+The YAML block is authoritative; the prose after it is a mirror for reading. One command per
+phase proves it: `hack/acceptance/phases.json` maps each gate to the script whose exit 0 means
+met. A gate that does not exist yet ships as an always-red skeleton so nothing is green by
+accident.
+
+Each phase is one thin end-to-end slice with a proving command, never a feature list, and names
+the `docs/DESIGN.md` sections it rests on; a phase with no section behind it is not a phase yet.
+`docs/REQUIREMENTS.md` rows point back here by phase.
+
+Conventions, borrowed from k3sm: phases are `M<N>`, sub-phases `M<N>.<k>`; `.0` is a spike whose
+findings are written back as `docs/findings-m<N>.md`, the middle numbers are deliverables, the
+last is the gate that swaps the skeleton for the real acceptance script. Deliverable ids are
+`M<N>.<k>-d<j>`, acceptance ids `M<N>.<k>-a<j>`. Status: ✅ done, 🟡 in progress, ⛔ blocked, ⬜ todo.
+Nothing here carries a date until it is done.
+
+```yaml
+schema: phases/v1
+current_phase: M2
+updated: 2026-12-04
+updated_by: veronaimars
+phases:
+  - id: M0
+    title: Walking skeleton — add a site, keep it current, read it over MCP
+    design: ["§3", "§4", "§6.2", "§6.3", "§6.5"]
+    status: done
+    depends_on: []
+    subphases:
+      - id: M0.0
+        title: Spike — fetch, store, diff, serve, in one process, no polish
+        status: done
+        deliverables:
+          - id: M0.0-d1
+            done: true
+            desc: docs/findings-m0.md records what the spike learned about storage shape, diff cost, the MCP read contract, and the token estimator's calibration per mimeType (R-16)
+      - id: M0.1
+        title: tided add / status / mcp end-to-end for one HTTP site
+        status: done
+        deliverables:
+          - id: M0.1-d1
+            done: true
+            desc: "`tided add <url>` writes a module (source, schedule, shape) and starts the daemon if needed"
+          - id: M0.1-d2
+            done: true
+            desc: the daemon fetches on schedule, stores page versions, and marks the module fresh or stale against its schedule
+          - id: M0.1-d3
+            done: true
+            desc: "`tided status` prints each module with last fetch time and fresh/stale"
+          - id: M0.1-d4
+            done: true
+            desc: "`tided mcp` serves resources/read for tided://<project>/<module>/<path> with the §6.2 envelope (fresh_as_of, changed_since, stale, bytes, tokens_estimate, truncated)"
+        acceptance:
+          - id: M0.1-a1
+            met: true
+            check: add a local fixture site → status shows fresh within one schedule tick → change a page → next tick status shows changed_since set → MCP read returns the new content with fresh_as_of after the change
+            method: e2e
+      - id: M0.2
+        title: gate
+        status: done
+        deliverables:
+          - id: M0.2-d1
+            done: true
+            desc: hack/acceptance/m0.sh replaces the skeleton; phases.json flips skeleton to false in the same change
+  - id: M1
+    title: Modules and the manifest
+    design: ["§6.1", "§6.4"]
+    status: done
+    depends_on: [M0]
+    subphases:
+      - id: M1.1
+        title: tided.toml per project; project chosen from the working directory
+        status: done
+        deliverables:
+          - id: M1.1-d1
+            done: true
+            desc: a checked-in tided.toml declares a project's modules; a clone gets the same bundle
+          - id: M1.1-d2
+            done: true
+            desc: "`tided mcp` started in a directory serves that project's modules; one daemon serves every project; a shared source is fetched once"
+      - id: M1.2
+        title: folder and feed modules
+        status: done
+        deliverables:
+          - id: M1.2-d1
+            done: true
+            desc: a folder on disk is a module refreshed on change
+          - id: M1.2-d2
+            done: true
+            desc: an RSS or Atom feed is a module refreshed on schedule
+        acceptance:
+          - id: M1.2-a1
+            met: true
+            check: two projects declare the same docs site; the daemon fetches it once per tick; each project's MCP read sees it; a folder change shows within its watch interval
+            method: e2e
+      - id: M1.3
+        title: budget — ceilings from the manifest, enforced on every read
+        status: done
+        deliverables:
+          - id: M1.3-d1
+            done: true
+            desc: "[budget] keys (bytes_per_fetch, bytes_per_read, tokens_per_read, tokens_per_day) read from tided.toml with the §6.1 defaults"
+          - id: M1.3-d2
+            done: true
+            desc: a read over a ceiling returns the §6.2 envelope with content empty, truncated true and refused naming the ceiling; never an MCP error
+          - id: M1.3-d3
+            done: true
+            desc: per-harness per-UTC-day counters persist in the store and reset at midnight
+        acceptance:
+          - id: M1.3-a1
+            met: true
+            check: a project with tokens_per_day 1000 serves reads until the counter passes 1000, then every read that day returns refused=tokens_per_day with empty content; the harness session stays up; at UTC midnight reads succeed again
+            method: e2e
+          - id: M1.3-a2
+            met: true
+            check: harness/toolcalls.py with tasks/tree.json and the sourced-facts rule, three runs, first against the tree directly and then through tided mcp with this repository as a folder module; both summary rows recorded in harness/README.md with model, server and machine; the MCP run solves no fewer tasks than the direct run
+            method: e2e
+          - id: M1.3-a3
+            met: true
+            check: harness/usecases.py with the alone, fetch and tided arms on the same model and machine, three runs, each task's source declared as a module in a manifest; the tided arm is correct on no fewer tasks than the fetch arm, and its most expensive task costs no more than twice its cheapest in tokens where the fetch arm spreads more than ten to one; the summary rows recorded in harness/usecases/README.md (R-35, R-36)
+            method: e2e
+      - id: M1.4
+        title: gate
+        status: done
+  - id: M2
+    title: Fetch isolation and politeness
+    design: ["§3", "§5.2", "§5.5", "docs/design/m2-fetch-isolation.md"]
+    status: in_progress
+    depends_on: [M1]
+    subphases:
+      - id: M2.0
+        title: Spike — fetcher process boundary and render tier
+        status: done
+        deliverables:
+          - id: M2.0-d1
+            done: true
+            desc: docs/findings-m2.md records process-isolation design (self-reexec fetch-worker, stripped env, temp workdir), HTML5 boilerplate stripping, and no-CGO headless render tier
+      - id: M2.1
+        title: sandboxed fetcher, robots, per-host rate limits, change detection
+        status: in_progress
+        deliverables:
+          - id: M2.1-d1
+            done: true
+            desc: standard HTTP fetches (page, pages, raw, feed, json, links) run in a separate process (`tided fetch-worker`) with stripped environment and no access to the module store or other modules' data; news and upkeep isolation tracked as follow-up
+          - id: M2.1-d2
+            done: true
+            desc: robots.txt honoured; per-host concurrency (`max_concurrent`) and interval (`host_interval`) enforced; User-Agent `TIDED/0.1 (+https://tided.io/bot)` names the project; `shape = "pages"` link-walk added
+          - id: M2.1-d3
+            done: true
+            desc: change detection by content hash after HTML5 boilerplate stripping (`<!-- -->`, script/style/noscript/svg/head/nav/footer/aside/template); unchanged pages cost no new version
+          - id: M2.1-d4
+            done: true
+            desc: render tier (`render = true`, local Chrome/Chromium `--dump-dom`) selectable per module, failing closed with `errored: no browser` when absent
+        acceptance:
+          - id: M2.1-a1
+            met: true
+            check: verified 2026-12-02 on macOS darwin/arm64 (Go 1.27) via `sh hack/ci.sh` (`hack/acceptance/m2.sh` printed `M2: met`: 20 pages in 0.95s with robots.txt + 50ms host_interval + UA TIDED/0.1 (+https://tided.io/bot), boilerplate-only edits added 0 versions, worker crash left daemon + store alive and marked module errored, render=true failed closed without browser and rendered with fixture) and `go test -count=1 -race -cover ./...` (10/10 packages PASS)
+            method: e2e
+      - id: M2.2
+        title: gate
+        status: in_progress
+        deliverables:
+          - id: M2.2-d1
+            done: true
+            desc: hack/acceptance/m2.sh replaces the skeleton and phases.json flips M2 skeleton to false; host `sh hack/ci.sh` exited 0 on 2026-12-02 (`M2: met`). Umbrella M2 stays `in_progress` until R-38 env-var auth headers, corporate-root TLS fixture, and `news`/`upkeep` worker isolation follow-ups land.
+      - id: M2.3
+        title: Bounded local reference upkeep bridge
+        design: ["docs/design/reference-upkeep.md"]
+        status: done
+        deliverables:
+          - id: M2.3-d1
+            done: true
+            desc: Explicit source bindings, bounded article capture, persistent schedules and local status; Oakfall applies notes separately
+        acceptance:
+          - id: M2.3-a1
+            met: true
+            method: e2e
+            check: hack/acceptance/upkeep.sh proves capture, unchanged/versioned content, failures, scope, pause and scheduled restart against fixtures
+      - id: M2.4
+        title: Bounded news reference modules
+        design: ["docs/design/news-reference-module.md"]
+        status: done
+        deliverables:
+          - id: M2.4-d1
+            done: true
+            desc: Scheduled news sources retain bounded article evidence and revisions through the keeper and exact CLI/MCP reads
+        acceptance:
+          - id: M2.4-a1
+            met: true
+            method: e2e
+            check: hack/acceptance/news.sh proves feed/article acquisition, unchanged and revised content, failures, scope, retention and bounded CLI/MCP reads against fixtures
+      - id: M2.5
+        title: Structural HTML5 page-component extraction
+        design: ["docs/design/page-components.md", "docs/decisions/DR-006-structural-capture-and-policy-export.md"]
+        status: done
+        deliverables:
+          - id: M2.5-d1
+            done: true
+            desc: "`internal/pagecomp`, `shape = \"components\"`, `parsers = [...]`, and offline `tided parse` emit deterministic `tided.page-components/v1` JSON with exact byte spans, redacted controls, explicit frame gaps, non-executing static JS syntax, and honest per-dimension coverage (R-42)"
+        acceptance:
+          - id: M2.5-a1
+            met: true
+            method: e2e
+            check: verified 2026-12-04 via `sh hack/ci.sh` (`hack/acceptance/page_components.sh` PASS: offline `tided parse`, filtered `parsers`, password value redaction, conditional GET 304 zero-churn, revision bump, and bounded MCP reads)
+      - id: M2.6
+        title: Modular crawler core modes
+        design: ["docs/design/crawler-core-modes.md", "docs/design/pluggable-drivers.md", "docs/decisions/DR-006-structural-capture-and-policy-export.md"]
+        status: done
+        deliverables:
+          - id: M2.6-d1
+            done: true
+            desc: "Manifest-selected `driver`, bounded `render_wait`, `capture` (`snapshot` | `package` | `screenshot`), and opt-in `tools` (`redirect_trace`, `screenshot`) over the isolated `fetch-worker` subprocess with sorted cookie-name-only redirect traces and atomic `tided.capture-package/v1` bundles (R-43, R-44)"
+        acceptance:
+          - id: M2.6-a1
+            met: true
+            method: e2e
+            check: verified 2026-12-04 via `sh hack/ci.sh` (`hack/acceptance/crawler_core_modes.sh` PASS: `package` bundle with `redirect_trace` + `screenshot` + `render_wait`, fail-closed external `driver`, safe default `index` reads, and bounded MCP reads)
+      - id: M2.7
+        title: Decoupled formula-gate feature export and optional runner
+        design: ["docs/design/formula-policy-gates.md", "docs/decisions/DR-006-structural-capture-and-policy-export.md"]
+        status: done
+        deliverables:
+          - id: M2.7-d1
+            done: true
+            desc: "`tided features [-graph PATH]` exports deterministic JSONL feature rows with exact integer strings and explicit JSON `null` for unobserved, `not_requested`, `unsupported`, or disabled-tool dimensions (R-45)"
+          - id: M2.7-d2
+            done: true
+            desc: "`tided gate -graph PATH` invokes an operator-installed external `graphula` binary inside a stripped-env, temp-workdir, bounded-pipe subprocess with zero compile-time dependency, failing closed when absent, plus clean-room `examples/policy-gate/` reference graph (R-46)"
+        acceptance:
+          - id: M2.7-a1
+            met: true
+            method: e2e
+            check: verified 2026-12-04 via `hack/acceptance/formula_gates.sh` (`formula_gates: real graphula e2e verified` and `formula_gates: PASS`) and `sh hack/ci.sh`
+  - id: M3
+    title: Install and packaging
+    design: ["§5.3", "§5.4", "§5.6"]
+    status: todo
+    depends_on: [M2]
+    subphases:
+      - id: M3.1
+        title: Homebrew tap with a cask, signed and notarized CLI, install script, launchd agent
+        status: todo
+        deliverables:
+          - id: M3.1-d1
+            done: false
+            desc: "`brew install tided-io/tided/tided` installs the Developer ID signed, notarized CLI as a cask from our own tap (formulae must build from source; a tap has no notability bar: §5.4)"
+          - id: M3.1-d2
+            done: false
+            desc: "`tided install` registers a per-user launchd agent (gui/<uid>, no root); `tided uninstall` removes the agent, socket and link and leaves the store unless --purge"
+          - id: M3.1-d3
+            done: false
+            desc: install.sh resolves the newest release, verifies checksums, and shows what it will do before doing it
+        acceptance:
+          - id: M3.1-a1
+            met: false
+            check: on a fresh macOS VM with no developer tools, both brew and the install script leave a running daemon and a working `tided status`; Gatekeeper shows no warning; `xattr -p com.apple.quarantine` and `spctl --assess --type execute` results are recorded in docs/findings-m3.md
+            method: manual
+      - id: M3.2
+        title: gate
+        status: todo
+  - id: M5
+    title: Open module registry and pluggable driver spec — publish and add by name
+    design: ["docs/design/pluggable-drivers.md"]
+    status: todo
+    depends_on: [M2]
+  - id: M6
+    title: Public launch — Apache-2.0 licence, docs site, CHANGELOG, release engineering, graduation bar
+    status: todo
+    depends_on: [M3, M5]
+```
+
+## Prose mirror
+
+### M0 — Walking skeleton ✅
+The smallest thing that is TIDED and not a crawler demo: a module declared with one command, kept
+current by a daemon, read by an agent over MCP with `fresh_as_of` and `changed_since` on the
+response. Hard cut: no manifest, no sandbox, no app. One HTTP site, one schedule, one read.
+
+### M1 — Modules and the manifest ✅
+The project model. A module is a source with a schedule and a shape; a project is a checked-in
+bundle; the daemon is one per machine and dedupes fetches across projects. This is the phase that
+makes "a teammate clones the repo and has the same grounding" true. It also brings the budget: the
+ceilings live in the manifest and a refusal is a normal read result, so a harness never falls over
+because its grounding got expensive (design §6.4). The reference harness (`harness/`) is the
+witness: the same twelve questions, first straight off the tree and then through `tided mcp`, and the
+rows side by side.
+
+### M2 — Fetch isolation and politeness 🟡
+Standard HTTP and rendered module fetches (`page`, `pages`, `raw`, `feed`, `json`, `links`) run
+inside an isolated `tided fetch-worker` child process with a stripped environment and empty working
+directory, so a parser or browser crash kills only the worker and leaves the daemon and store
+untouched (`docs/design/m2-fetch-isolation.md`, `docs/findings-m2.md`). Politeness is enforced per
+origin (`robots.txt`, `host_interval`, `max_concurrent`, `TIDED/0.1 (+https://tided.io/bot)`),
+`shape = "pages"` walks same-origin prefix links with `include`/`exclude` filters, HTML5 boilerplate
+is stripped before hashing so navigation/footer churn adds zero versions, and `render = true` runs a
+local Chrome/Chromium binary (`--dump-dom`) without silently downgrading to plain HTTP
+(`errored: no browser` when absent). M2.3 reference upkeep (`hack/acceptance/upkeep.sh`), M2.4 news
+references (`hack/acceptance/news.sh`), M2.5 structural HTML5 page-component extraction
+(`hack/acceptance/page_components.sh`), M2.6 modular crawler core modes
+(`hack/acceptance/crawler_core_modes.sh`), and M2.7 decoupled formula-gate feature export and
+optional `tided gate` runner (`hack/acceptance/formula_gates.sh`) are done and pass `sh hack/ci.sh`.
+Umbrella M2 stays `in_progress` while `R-38` env-var auth headers, a corporate-root TLS fixture,
+and isolating `news`/`upkeep` workers remain open M2 follow-ups.
+
+### M3 — Install and packaging ⬜
+One command, signed, verified, visible before it acts. The CLI ships as a cask in our own tap
+because a notarized binary is not a formula and a tap has no notability bar; homebrew-core is a
+later option, never a gate. The launchd agent is per user, no root. A fresh Mac VM is the test
+machine (design §5.3, §5.4, §5.6).
+
+### M5 & M6 — Open driver ecosystem, module registry, and public launch ⬜
+Headings only until their predecessor's gate is green. Each gets a plan doc, a `.0` spike, and a
+gate sub-phase when it opens. External UI clients and custom fetch drivers live outside this
+repository and speak the documented contracts under
+`docs/decisions/DR-003-open-source-scope-and-contracts.md`.

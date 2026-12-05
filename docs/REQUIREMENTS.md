@@ -1,0 +1,181 @@
+# Requirements
+
+What TIDED must do, numbered so a phase, a test and a review can point at one line. Each row names
+the phase that delivers it and the design section that says how (`docs/DESIGN.md`). The platform
+and distribution facts the rows rest on are in §B with the source and the date each was read.
+Terms are defined once in `docs/DESIGN.md` §0.
+
+Requirements baseline: v0.1, 2026-11-08; status verified 2026-12-04 (`sh hack/ci.sh` GREEN on
+macOS `darwin/arm64`, Go 1.27). `docs/PHASES.md` records M0, M1, M2.0, M2.3 (upkeep), M2.4
+(news), M2.5 (structural page components), M2.6 (modular crawler core modes), and M2.7 (decoupled
+formula policy gates) done, and M2.1-a1 met (`hack/acceptance/m2.sh`: `M2: met`); umbrella M2
+remains `in_progress` while `R-38` auth headers, corporate-root TLS fixture, and `news`/`upkeep`
+worker isolation remain open follow-ups; M3 packaging is pending lab verification. Automated checks
+run through `sh hack/ci.sh` and `hack/acceptance/phases.json`.
+
+These phase-bound rows cover the open keeper, its pluggable `fetch-worker` driver contract
+(`docs/design/pluggable-drivers.md`), and the reference harness (`harness/`). External UI clients
+and custom fetch drivers live in separate repositories and attach over the same open contracts
+([DR-003](decisions/DR-003-open-source-scope-and-contracts.md)).
+
+## A. Requirements
+
+### A.1 Keeping sources current
+
+| R | Requirement | Phase | Design |
+|---|---|---|---|
+| R-01 | `tided add <url>` declares a module with a source, a schedule and a shape, and starts the daemon if it is not running | M0 | §4, §6.1 |
+| R-02 | The daemon fetches each module on its schedule and stores a version only when the content changed | M0, M2 | §6.5 |
+| R-03 | `tided status` shows every module with its last fetch time and fresh or stale against its schedule | M0 | §6.3 |
+| R-04 | A module's errors are reported in status with the last cause; an erroring module never blocks another | M0 | §6.3 |
+| R-05 | One daemon per machine serves every project; a source shared by two projects is fetched once, on the shortest schedule asked for | M1 | §6.1 |
+| R-06 | Shapes: `page`, `pages` (same-origin prefix crawl), `raw`, `links`, `feed` (RSS or Atom), `json`, `components` (structured HTML5 `tided.page-components/v1`), `folder` (local directory), and `news` (implemented); `repo` (git repository, planned) | M1, M2, M2.5 | §6.1, [Page components](design/page-components.md) |
+
+### A.2 The manifest
+
+| R | Requirement | Phase | Design |
+|---|---|---|---|
+| R-07 | A checked-in `tided.toml` declares a project's modules; a clone of the repository gets the same grounding | M1 | §6.1 |
+| R-08 | `tided mcp` started in a directory serves that directory's project; no flag needed | M1 | §6.1 |
+| R-09 | The manifest validates on load; a bad manifest names the line and the rule and loads nothing from that file | M1 | §6.1 |
+
+### A.3 Reads over MCP
+
+| R | Requirement | Phase | Design |
+|---|---|---|---|
+| R-10 | `tided mcp` is an MCP server over stdio; resources are listed as `tided://<project>/<module>/<path>` | M0 | §6.2 |
+| R-11 | Every read returns `fresh_as_of`, `changed_since`, `stale`, `bytes`, `tokens_estimate` and `truncated` with the content, in the envelope in §6.2, on every client | M0 | §6.2 |
+| R-12 | Reads are exact and bounded: the path asked for, cut at the byte and token ceilings, never ranked, summarised or answered | M0 | §2, §6.2 |
+| R-13 | A client that declares `resources.subscribe` receives `notifications/resources/updated` when a module stores a new version (planned; not yet wired in `internal/mcpserver`) | M5 (planned) | §6.2 |
+
+### A.4 Budget
+
+| R | Requirement | Phase | Design |
+|---|---|---|---|
+| R-14 | The manifest carries ceilings for bytes per fetch, bytes per read, tokens per read and tokens per day per harness, with the defaults in §6.1 | M1 | §6.4 |
+| R-15 | A read over a ceiling is refused as a normal read result naming the ceiling, never as an MCP error | M1 | §6.2, §6.4 |
+| R-16 | The token estimator is calibrated per `mimeType` against a real tokenizer at the M0 spike and the method is recorded in `docs/findings-m0.md`; it is always reported as an estimate | M0 | §6.4 |
+
+### A.5 Fetch isolation and politeness
+
+| R | Requirement | Phase | Design |
+|---|---|---|---|
+| R-17 | Fetching runs in a separate process that can fetch and parse and cannot read the store or any other module | M2 | §3 |
+| R-18 | `robots.txt` is honoured per host; per-host concurrency and minimum interval are enforced and configurable per module | M2 | §5.5 |
+| R-19 | The user agent names the project and links to a page that says what the daemon is and how to opt out | M2 | §5.5 |
+| R-20 | A render tier (a Chrome found on the machine) is selectable per module; a module that asks for it on a machine without one is reported `errored: no browser` | M2 | §5.2 |
+| R-21 | Change detection is by content hash after boilerplate stripping; an unchanged page stores no version | M2 | §6.5 |
+
+### A.6 Install, packaging, lifecycle
+
+| R | Requirement | Phase | Design |
+|---|---|---|---|
+| R-22 | `brew install tided-io/tided/tided` installs a Developer ID signed, notarized CLI from our own tap, as a cask | M3 | §5.4 |
+| R-23 | `install.sh` resolves the newest release, verifies the checksum, shows what it will do before doing it, and installs the same binary | M3 | §5.3 |
+| R-24 | `tided install` registers a per-user launchd agent; `tided uninstall` removes the agent, the socket and the link and leaves the store unless `--purge` | M3 | §5.6 |
+| R-25 | On a fresh macOS VM with no developer tools, install leaves a running daemon and a working `tided status` with no Gatekeeper warning | M3 | §5.3 |
+| R-26 | The daemon, CLI and MCP build with `CGO_ENABLED=0` for `darwin/arm64`, `linux/amd64` and `windows/amd64` | M0 | §5.1 |
+| R-27 | No step of install or operation needs root | M3 | §5.6 |
+
+### A.7 Reference harness
+
+| R | Requirement | Phase | Design |
+|---|---|---|---|
+| R-31 | The repository holds a reference harness: a local-model loop in a read-only form and a build form, a task set with known answers about this repository, and the fixture the build task runs against; Python, no dependency beyond an OpenAI-compatible chat server | M0 | §0, §4, `harness/` |
+| R-32 | Every tool result the harness feeds the model is cut to a stated size; a malformed tool call is answered with an error and counted; a run ends on an answer without a tool call or at `--max-steps` | M0 | `harness/README.md` |
+| R-33 | Every figure quoted for the harness has a summary row behind it with the date, the model, the server and the machine; the rows live in `harness/README.md` | M0 | §9 |
+| R-34 | At M1 the read-only form runs against this repository through `tided mcp` with the same task set, and its rows sit beside the direct-tree rows | M1 | §7, §9 |
+| R-35 | The repository holds a use-case test (`harness/usecases/`): tasks drawn from the use cases TIDED serves (security indicators, dependency releases, a neighbour's releases, a preprint feed, a price or a reading), each with a public source and a rule that reads the true answer from that source at run time; three arms (model alone, raw live fetch, TIDED's bounded read); per arm the correct, abstained, confidently-stale, tokens, bytes-fetched and seconds columns, defined in `harness/usecases/README.md` | M0 | §1, §9 |
+| R-36 | At M1 the `tided` arm of the use-case test runs through `tided mcp` with each task's source declared as a module; it is correct on no fewer tasks than the raw-fetch arm, and its cost does not grow with the source: its most expensive task costs no more than twice its cheapest in tokens, on sources where raw fetch spreads more than ten to one; the rows recorded beside the other arms. (Set as "one tenth of raw fetch's mean" on 2026-11-10 morning before any row existed; rewritten the same day from the first rows, which showed a fixed floor of about 1 300 tokens for tool schemas and prompt that no read removes, and a ceiling the read does remove) | M1 | §6.4, §9 |
+| R-37 | The reference harness is a unit an outside orchestrator can run without wiring: one command, the project's manifest as its only configuration, the budget ceilings read from the manifest and from nothing the model can write; the harness can report but never raise a ceiling | M1 | §6.4 |
+| R-38 | A module may name a credential for its source (a header or a query parameter) whose value comes from an environment variable at fetch time; the value is never written to the manifest, the store, a log or an envelope. Needed by any keyed API source | M2 | §6.1 |
+| R-39 | *(Moved out of open core under DR-003)* Multi-rung desk orchestration and multi-agent checker ladders live in external orchestrators consuming `tided mcp` and `tided features` | external | DR-003 |
+| R-40 | *(Moved out of open core under DR-003)* Trajectory and tuning-set capture lives in external orchestrators; TIDED itself trains nothing and keeps exact bounded source records on disk | external | DR-003 |
+| R-41 | A declared news source retains bounded publisher items, article revisions and raw evidence; incomplete refreshes preserve the last successful snapshot and expose failure/retry state. CLI and MCP serve exact bounded reads. Verified 2026-11-18 by `hack/acceptance/news.sh`. | M2.4 | [News reference module](design/news-reference-module.md) |
+
+### A.8 Modular crawler core and policy export
+
+| R | Requirement | Phase | Design |
+|---|---|---|---|
+| R-42 | Structural HTML5 extraction (`shape = "components"`, `parsers = [...]`, and offline `tided parse`) emits deterministic `tided.page-components/v1` JSON with exact `[byte_start, byte_end)` source spans, inline phrase recovery, form-independent controls with mandatory value redaction, explicit frame gaps, non-executing static JS lexical syntax, and honest per-dimension `coverage` (`complete`, `partial`, `unsupported`, `unavailable`, `not_requested`). | M2.5 | [Page components](design/page-components.md), [DR-006](decisions/DR-006-structural-capture-and-policy-export.md) |
+| R-43 | HTTP(S) modules may select an operator-installed external `fetch-worker` driver via a strict slug (`driver = "<slug>"`, resolved fail-closed via `$TIDED_DRIVER_<UPPER_SLUG>` or `tided-driver-<slug>` on `PATH`, never repository paths) and a bounded JS settle wait (`render_wait`, `0s`..`60s`) inside the isolated worker subprocess. | M2.6 | [Crawler core modes](design/crawler-core-modes.md), [Pluggable drivers](design/pluggable-drivers.md), [DR-006](decisions/DR-006-structural-capture-and-policy-export.md) |
+| R-44 | HTTP(S) modules support `capture` (`snapshot`, `package`, `screenshot`) and opt-in `tools` (`redirect_trace`, `screenshot`): `package` atomically stores `index` (`tided.capture-package/v1`), `raw.html`, `components.json`, `links.txt`, optional `redirects.json` (sorted `set_cookie_names` only; cookie values stripped), and optional `screenshot.png`, with deterministic wall-clock-free hashing and safe default `index` reads over CLI and MCP. | M2.6 | [Crawler core modes](design/crawler-core-modes.md), [DR-006](decisions/DR-006-structural-capture-and-policy-export.md) |
+| R-45 | `tided features` exports deterministic JSONL feature rows (`id`, `circumstances`, exact string-encoded integer `params`) from stored modules, encoding every unobserved, `not_requested`, `unsupported`, or disabled-tool dimension strictly as JSON `null` (never `"0"`) and supporting `-graph <path>` projection to a target `graphula/v1` graph's declared inputs. | M2.7 | [Formula policy gates](design/formula-policy-gates.md), [DR-006](decisions/DR-006-structural-capture-and-policy-export.md) |
+| R-46 | `tided gate -graph <path>` optionally evaluates exported module feature rows through an operator-installed external `graphula` binary (`-bin`, `$TIDED_GRAPHULA_BIN`, or `graphula` on `PATH`) inside a stripped-environment, temp-workdir, bounded-pipe subprocess with zero compile-time policy-engine dependency, failing closed (`errored: graphula binary not installed`) when absent. | M2.7 | [Formula policy gates](design/formula-policy-gates.md), [DR-006](decisions/DR-006-structural-capture-and-policy-export.md) |
+
+### A.9 Standing, every phase
+
+| R | Requirement | Phase | Design |
+|---|---|---|---|
+| R-28 | Open core never meters per page or per query (budgets enforce local safety only) | all | DR-003 |
+| R-29 | The engine is complete for one person on one Mac with no account and no network beyond the sources | all | DR-003 |
+| R-30 | Everything in this repository is written here from public sources with a URL per claim or from TIDED's own fetches | all | DR-001 |
+
+## B. Facts the rows rest on
+
+Each fact was read at the source on the date given. A row above that depends on one of these says so
+in its design section.
+
+### B.1 Homebrew
+
+Read 2026-11-08: <https://docs.brew.sh/Package-Acceptance-Policy>,
+<https://docs.brew.sh/Acceptable-Formulae>, <https://docs.brew.sh/How-to-Create-and-Maintain-a-Tap>,
+<https://docs.brew.sh/Cask-Cookbook>.
+
+| Fact | Quoted |
+|---|---|
+| homebrew-core notability, standard | "at least 30 forks, 30 watchers or 75 stars" |
+| homebrew-core notability, self-submitted | "at least 90 forks, 90 watchers or 225 stars for a self-submission by the repository owner or by a commit author whose email address is at the package's homepage, url or head domain" |
+| homebrew-core, repository age | "A code repository less than 30 days old is normally not eligible" |
+| homebrew-core, binaries | a formula "must either build from source or install portable, platform-independent output such as Java bytecode"; "Proprietary or platform-specific binary-only software belongs in a cask" |
+| third-party tap | software that does not meet the official criteria "can generally be maintained in a third-party tap"; no notability requirement is stated |
+| tap naming and install | "we recommend that the repository's name start with `homebrew-`"; `brew install user/repository/formula` adds the tap itself |
+| casks in a tap | "Casks can be included in taps with formulae, or in a tap with just casks. Place any cask files you wish to make available in a `Casks` directory at the top level of your tap" |
+| cask `binary` stanza | "Relative path to a Binary that should be linked into the `$(brew --prefix)/bin` folder on installation" |
+
+Consequence for R-22: our own tap, the CLI as a cask, from day one. homebrew-core is optional and
+later, once the public repository has the age and the stars; it is never a gate for a release.
+
+### B.2 Signing and notarization (macOS 26, local tools, 2026-11-08)
+
+| Fact | Checked |
+|---|---|
+| `codesign` takes `-o runtime` (hardened runtime) and `--timestamp` | `man codesign` |
+| `xcrun notarytool submit` takes an archive (`<file-path>`: "Path to the archive") | `notarytool submit --help` |
+| `xcrun stapler staple` supports "UDIF disk images, code-signed executable bundles, and signed "flat" installer packages" | `stapler staple --help` |
+| a bare executable therefore carries no stapled ticket; Gatekeeper checks the ticket online on first run | inferred from the line above; confirmed or refuted on the M3 fresh VM |
+| whether a brew or curl download carries `com.apple.quarantine` | not checked; recorded at M3 with `xattr -p com.apple.quarantine` |
+
+### B.3 launchd (macOS 26, 2026-11-08)
+
+| Fact | Checked |
+|---|---|
+| per-user services live in the `gui/<uid>` domain; `launchctl bootstrap` loads, `bootout` unloads | `man launchctl` |
+| agents are read from `$HOME/Library/LaunchAgents` | the directory on the development machine |
+
+### B.4 MCP (2026-11-08)
+
+Read: <https://modelcontextprotocol.io/specification/2025-06-18/server/resources>,
+<https://github.com/modelcontextprotocol/go-sdk>.
+
+| Fact | Quoted or checked |
+|---|---|
+| read request and result | `{"method": "resources/read", "params": {"uri": "..."}}` → `{"result": {"contents": [{"uri": "...", "mimeType": "...", "text": "..."}]}}`; binary content uses `blob` |
+| subscriptions | "The protocol supports optional subscriptions to resource changes"; capability `resources.subscribe`; `notifications/resources/updated` with `params.uri` |
+| freshness fields | none on `contents[]`; resource definitions carry `annotations` with `audience`, `priority`, `lastModified` |
+| Go SDK | module `github.com/modelcontextprotocol/go-sdk`; About text: "The official Go SDK for Model Context Protocol servers and clients. Maintained in collaboration with Google."; versions through v1.7.x (`go list -m -versions`) |
+
+### B.5 Browsers (2026-11-08)
+
+Read: <https://github.com/chromedp/chromedp>. "Package chromedp drives browsers that speak the
+Chrome DevTools Protocol from Go. It needs no external driver"; "It starts a browser and talks to it
+through a pipe". No download step is described; the FAQ refers to "the Chrome child processes that
+it started". Consequence for R-20: a Chrome on the machine is a precondition the install records,
+not something TIDED ships.
+
+## C. Open
+
+| Question | Decides | When |
+|---|---|---|
+| `.pkg` for the CLI so the ticket can be stapled, or online check only | maintainer | M3, after the fresh-VM run |
+| Calibrating `tokens_estimate` per `mimeType` beyond `bytes/4` (`docs/findings-m0.md`) | maintainer | follow-up before M6 |

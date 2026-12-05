@@ -1,0 +1,77 @@
+# Official U.S. federal statutory and regulatory discovery sources for TIDED.
+# Demonstrates declarative monitoring of public government release indexes
+# (House OLRC Title 26 downloads and classification tables, GovInfo federal
+# collections, and IRS published guidance and prior-year forms).
+#
+# Run in an isolated store:
+#   export TIDED_HOME="$(mktemp -d)"
+#   tided sync -once
+#   tided status -json
+#   tided read olrc-uscode-downloads
+#   tided mcp
+
+[project]
+name = "us-federal-tax-index"
+
+# Static HTML release indexes: `shape = "links"` extracts resolved, normalized,
+# deterministically sorted hyperlinks so routine page-chrome edits do not create
+# spurious new versions while new release archive links advance changed_since.
+
+[[module]]
+name = "olrc-uscode-downloads"
+source = "https://uscode.house.gov/download.html"
+shape = "links"
+schedule = "24h"
+
+[[module]]
+name = "olrc-classification-tables"
+source = "https://uscode.house.gov/classification/tables.html"
+shape = "links"
+schedule = "24h"
+
+[[module]]
+name = "irs-irb"
+source = "https://www.irs.gov/irb"
+shape = "links"
+schedule = "24h"
+
+[[module]]
+name = "irs-prior-year-forms"
+source = "https://www.irs.gov/forms-pubs/prior-year"
+shape = "links"
+schedule = "24h"
+
+# Official GovInfo RSS feeds: GovInfo's `/app/collection/*` pages render listings
+# client-side via JavaScript (zero `<a href>` elements over plain HTTP). The
+# official `/rss/*.xml` feeds are server-rendered XML with `Last-Modified`
+# headers and work over plain HTTP using `shape = "feed"`.
+
+[[module]]
+name = "govinfo-uscode"
+source = "https://www.govinfo.gov/rss/uscode.xml"
+shape = "feed"
+schedule = "24h"
+
+[[module]]
+name = "govinfo-plaw"
+source = "https://www.govinfo.gov/rss/plaw.xml"
+shape = "feed"
+schedule = "24h"
+
+[[module]]
+name = "govinfo-fr"
+source = "https://www.govinfo.gov/rss/fr.xml"
+shape = "feed"
+schedule = "24h"
+
+[[module]]
+name = "govinfo-cfr"
+source = "https://www.govinfo.gov/rss/cfr.xml"
+shape = "feed"
+schedule = "24h"
+
+[budget]
+bytes_per_fetch = "4MB"
+bytes_per_read = "64KB"
+tokens_per_read = 16384
+tokens_per_day = 400000

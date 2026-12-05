@@ -1,0 +1,701 @@
+// Package fetch pulls one source over HTTP and turns it into stored text by shape.
+// Enforces robots.txt, per-host politeness, redirect checks, and bytes_per_fetch ceilings.
+package fetch
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/net/html"
+
+	"github.com/tided-io/tided/internal/pagecomp"
+	"github.com/tided-io/tided/internal/robots"
+)
+
+const UserAgent = "TIDED/0.1 (+https://tided.io/bot)"
+
+// MaxBytes is the default bytes-per-fetch ceiling when a project budget does not set one.
+const MaxBytes = 8 << 20
+
+const (
+	// DefaultMinInterval is the minimum gap between HTTP requests to the same origin.
+	DefaultMinInterval = 250 * time.Millisecond
+	// DefaultMaxConcurrent is the default per-origin in-flight request limit.
+	DefaultMaxConcurrent = 1
+	// DefaultMaxCrawlDelay is the largest robots.txt Crawl-delay accepted before failing closed.
+	DefaultMaxCrawlDelay = 60 * time.Second
+	// DefaultRobotsTTL bounds how long a fetched robots.txt is cached per origin.
+	DefaultRobotsTTL = 15 * time.Minute
+
+	maxRobotsBytes = 512 << 10
+	maxRedirects   = 5
+)
+
+var (
+	reSpaces = regexp.MustCompile(`[ \t\r\f\v]+`)
+	reLines  = regexp.MustCompile(`\n{3,}`)
+)
+
+type robotsEntry struct {
+	rules     string
+	fetchedAt time.Time
+}
+
+// Client fetches HTTP(S) sources with robots.txt enforcement, per-origin politeness,
+// redirect validation, and byte-ceiling checks.
+type Client struct {
+	HTTPClient    *http.Client
+	MinInterval   time.Duration
+	MaxConcurrent int
+	MaxCrawlDelay time.Duration
+	RobotsTTL     time.Duration
+	Now           func() time.Time
+	Sleep         func(context.Context, time.Duration) error
+
+	mu     sync.Mutex
+	rules  map[string]robotsEntry
+	last   map[string]time.Time
+	delays map[string]time.Duration
+	sems   map[string]chan struct{}
+}
+
+// NewClient constructs a polite HTTP fetcher with default ceilings and intervals.
+func NewClient() *Client {
+	return &Client{
+		HTTPClient: &http.Client{
+			Timeout: 60 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
+		MinInterval:   DefaultMinInterval,
+		MaxConcurrent: DefaultMaxConcurrent,
+		MaxCrawlDelay: DefaultMaxCrawlDelay,
+		RobotsTTL:     DefaultRobotsTTL,
+		rules:         map[string]robotsEntry{},
+		last:          map[string]time.Time{},
+		delays:        map[string]time.Duration{},
+		sems:          map[string]chan struct{}{},
+	}
+}
+
+// DefaultClient is the package-level polite HTTP client used by Get and GetWithLimit.
+var DefaultClient = NewClient()
+
+func (c *Client) now() time.Time {
+	if c.Now != nil {
+		return c.Now()
+	}
+	return time.Now()
+}
+
+func (c *Client) sleep(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return nil
+	}
+	if c.Sleep != nil {
+		return c.Sleep(ctx, d)
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func (c *Client) httpClient() *http.Client {
+	if c.HTTPClient != nil {
+		return c.HTTPClient
+	}
+	return &http.Client{
+		Timeout: 60 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
+func (c *Client) minInterval() time.Duration {
+	if c.MinInterval > 0 {
+		return c.MinInterval
+	}
+	return DefaultMinInterval
+}
+
+func (c *Client) maxCrawlDelay() time.Duration {
+	if c.MaxCrawlDelay > 0 {
+		return c.MaxCrawlDelay
+	}
+	return DefaultMaxCrawlDelay
+}
+
+func (c *Client) robotsTTL() time.Duration {
+	if c.RobotsTTL > 0 {
+		return c.RobotsTTL
+	}
+	return DefaultRobotsTTL
+}
+
+func (c *Client) maxConcurrent() int {
+	if c.MaxConcurrent > 0 {
+		return c.MaxConcurrent
+	}
+	return DefaultMaxConcurrent
+}
+
+func (c *Client) initMapsLocked() {
+	if c.rules == nil {
+		c.rules = map[string]robotsEntry{}
+	}
+	if c.last == nil {
+		c.last = map[string]time.Time{}
+	}
+	if c.delays == nil {
+		c.delays = map[string]time.Duration{}
+	}
+	if c.sems == nil {
+		c.sems = map[string]chan struct{}{}
+	}
+}
+
+func (c *Client) acquireOrigin(ctx context.Context, origin string) (func(), error) {
+	c.mu.Lock()
+	c.initMapsLocked()
+	sem, ok := c.sems[origin]
+	if !ok {
+		sem = make(chan struct{}, c.maxConcurrent())
+		c.sems[origin] = sem
+	}
+	c.mu.Unlock()
+	select {
+	case sem <- struct{}{}:
+		return func() { <-sem }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func parseWebURL(raw string) (*url.URL, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return nil, err
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if (scheme != "http" && scheme != "https") || u.Host == "" {
+		return nil, fmt.Errorf("%s: unsupported URL scheme or host", raw)
+	}
+	if u.User != nil {
+		return nil, fmt.Errorf("%s: URLs with embedded credentials are not permitted", raw)
+	}
+	u.Scheme = scheme
+	u.Host = strings.ToLower(u.Host)
+	return u, nil
+}
+
+func originOf(u *url.URL) string {
+	return u.Scheme + "://" + u.Host
+}
+
+func (c *Client) waitForOrigin(ctx context.Context, origin string) error {
+	c.mu.Lock()
+	c.initMapsLocked()
+	now := c.now()
+	gap := c.minInterval()
+	if d := c.delays[origin]; d > gap {
+		gap = d
+	}
+	var wait time.Duration
+	if last, ok := c.last[origin]; ok {
+		next := last.Add(gap)
+		if next.After(now) {
+			wait = next.Sub(now)
+			c.last[origin] = next
+		} else {
+			c.last[origin] = now
+		}
+	} else {
+		c.last[origin] = now
+	}
+	c.mu.Unlock()
+
+	if wait > 0 {
+		if err := c.sleep(ctx, wait); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// FetchResult holds the payload, metadata, HTTP conditional-GET validators, and optional redirect trace.
+type FetchResult struct {
+	Body          []byte
+	ContentType   string
+	FinalURL      string
+	StatusCode    int
+	ETag          string
+	LastModified  string
+	NotModified   bool
+	RedirectTrace *RedirectTrace
+}
+
+func (c *Client) doOnce(ctx context.Context, u *url.URL, maxBytes int, etag, lastModified string) ([]byte, int, http.Header, error) {
+	origin := originOf(u)
+	release, err := c.acquireOrigin(ctx, origin)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	defer release()
+	if err := c.waitForOrigin(ctx, origin); err != nil {
+		return nil, 0, nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	req.Header.Set("User-Agent", UserAgent)
+	req.Header.Set("Accept", "*/*")
+	if v := strings.TrimSpace(etag); v != "" {
+		req.Header.Set("If-None-Match", v)
+	}
+	if v := strings.TrimSpace(lastModified); v != "" {
+		req.Header.Set("If-Modified-Since", v)
+	}
+	resp, err := c.httpClient().Do(req)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	defer resp.Body.Close()
+
+	// Do not enforce body size on redirects or 304 Not Modified; Location/validators are handled by the caller.
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+		return nil, resp.StatusCode, resp.Header, nil
+	}
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, int64(maxBytes)+1))
+	if err != nil {
+		return nil, resp.StatusCode, resp.Header, err
+	}
+	if len(body) > maxBytes {
+		return nil, resp.StatusCode, resp.Header, fmt.Errorf("%s: body exceeds bytes_per_fetch limit (%d bytes)", u.String(), maxBytes)
+	}
+	return body, resp.StatusCode, resp.Header, nil
+}
+
+func (c *Client) checkRobots(ctx context.Context, target *url.URL) error {
+	origin := originOf(target)
+	c.mu.Lock()
+	c.initMapsLocked()
+	entry, ok := c.rules[origin]
+	fresh := ok && c.now().Sub(entry.fetchedAt) < c.robotsTTL()
+	c.mu.Unlock()
+
+	var rules string
+	if fresh {
+		rules = entry.rules
+	} else {
+		robotsURL, err := parseWebURL(origin + "/robots.txt")
+		if err != nil {
+			return fmt.Errorf("robots check: %w", err)
+		}
+		fetchedRules, err := c.fetchRobots(ctx, robotsURL)
+		if err != nil {
+			return err
+		}
+		rules = fetchedRules
+		c.mu.Lock()
+		c.initMapsLocked()
+		c.rules[origin] = robotsEntry{rules: rules, fetchedAt: c.now()}
+		c.mu.Unlock()
+	}
+
+	allowed, delay := robots.Policy(rules, target.EscapedPath(), target.RawQuery)
+	if !allowed {
+		return fmt.Errorf("%s: disallowed by robots.txt", target.String())
+	}
+	if delay > c.maxCrawlDelay() {
+		return fmt.Errorf("%s: robots crawl-delay (%s) exceeds limit (%s)", target.String(), delay, c.maxCrawlDelay())
+	}
+	c.mu.Lock()
+	c.initMapsLocked()
+	if delay > 0 {
+		c.delays[origin] = delay
+	} else {
+		delete(c.delays, origin)
+	}
+	c.mu.Unlock()
+	return nil
+}
+
+func (c *Client) fetchRobots(ctx context.Context, start *url.URL) (string, error) {
+	u := start
+	seen := map[string]bool{}
+	for hop := 0; hop <= 3; hop++ {
+		if seen[u.String()] {
+			return "", fmt.Errorf("robots check: redirect loop at %s", u.String())
+		}
+		seen[u.String()] = true
+		body, status, hdr, err := c.doOnce(ctx, u, maxRobotsBytes, "", "")
+		if err != nil {
+			return "", fmt.Errorf("robots check: %w", err)
+		}
+		if status >= 300 && status < 400 {
+			loc := strings.TrimSpace(hdr.Get("Location"))
+			if loc == "" {
+				return "", fmt.Errorf("robots check: redirect missing Location header")
+			}
+			next, err := u.Parse(loc)
+			if err != nil {
+				return "", fmt.Errorf("robots check: invalid redirect: %w", err)
+			}
+			next, err = parseWebURL(next.String())
+			if err != nil {
+				return "", fmt.Errorf("robots check: %w", err)
+			}
+			if u.Scheme == "https" && next.Scheme != "https" {
+				return "", fmt.Errorf("robots check: refused https-to-http redirect")
+			}
+			u = next
+			continue
+		}
+		switch {
+		case status == http.StatusNotFound || status == http.StatusGone:
+			return "", nil
+		case status >= 200 && status < 300:
+			return string(body), nil
+		default:
+			return "", fmt.Errorf("robots check: %s returned status %d", u.String(), status)
+		}
+	}
+	return "", errors.New("robots check: redirect limit reached")
+}
+
+// FetchConditional retrieves rawURL while enforcing robots.txt, per-origin politeness,
+// redirect validation, and maxBytes (defaulting to MaxBytes when maxBytes <= 0).
+// When etag or lastModified is non-empty, conditional headers (If-None-Match, If-Modified-Since)
+// are attached only on requests matching rawURL's origin and never on robots.txt fetches.
+// An HTTP 304 Not Modified response returns FetchResult{NotModified: true} with any updated validators.
+func (c *Client) FetchConditional(ctx context.Context, rawURL string, maxBytes int, etag, lastModified string) (FetchResult, error) {
+	return c.FetchConditionalWithOptions(ctx, rawURL, maxBytes, etag, lastModified, false)
+}
+
+// FetchConditionalWithOptions extends FetchConditional with opt-in hop-by-hop redirect tracing.
+func (c *Client) FetchConditionalWithOptions(ctx context.Context, rawURL string, maxBytes int, etag, lastModified string, recordTrace bool) (FetchResult, error) {
+	if maxBytes <= 0 {
+		maxBytes = MaxBytes
+	}
+	u, err := parseWebURL(rawURL)
+	if err != nil {
+		return FetchResult{}, err
+	}
+	initialURL := u.String()
+	initialOrigin := originOf(u)
+	var trace *RedirectTrace
+	if recordTrace {
+		trace = &RedirectTrace{
+			Schema:               RedirectTraceSchema,
+			InitialURL:           initialURL,
+			Hops:                 []RedirectHop{},
+			MetaRefreshTargets:   []MetaRefresh{},
+			JSRedirectIndicators: []string{},
+		}
+	}
+	seen := map[string]bool{}
+	for hop := 0; hop <= maxRedirects; hop++ {
+		if seen[u.String()] {
+			return FetchResult{}, fmt.Errorf("%s: redirect loop", u.String())
+		}
+		seen[u.String()] = true
+
+		if err := c.checkRobots(ctx, u); err != nil {
+			return FetchResult{}, err
+		}
+		reqETag, reqLM := "", ""
+		if originOf(u) == initialOrigin {
+			reqETag, reqLM = etag, lastModified
+		}
+		body, status, hdr, err := c.doOnce(ctx, u, maxBytes, reqETag, reqLM)
+		if err != nil {
+			return FetchResult{}, err
+		}
+		if status == http.StatusNotModified {
+			if strings.TrimSpace(reqETag) == "" && strings.TrimSpace(reqLM) == "" {
+				return FetchResult{}, fmt.Errorf("%s: status 304 without conditional validator", u.String())
+			}
+			if trace != nil {
+				trace.Hops = append(trace.Hops, RedirectHop{
+					Hop:            hop + 1,
+					URL:            u.String(),
+					Status:         status,
+					Mechanism:      "not_modified",
+					SetCookieNames: extractCookieNames(hdr),
+				})
+				trace.FinalURL = u.String()
+				trace.HopCount = len(trace.Hops)
+				trace.Complete = true
+			}
+			return FetchResult{
+				FinalURL:      u.String(),
+				StatusCode:    status,
+				ETag:          strings.TrimSpace(hdr.Get("ETag")),
+				LastModified:  strings.TrimSpace(hdr.Get("Last-Modified")),
+				NotModified:   true,
+				RedirectTrace: trace,
+			}, nil
+		}
+		if status >= 300 && status < 400 {
+			loc := strings.TrimSpace(hdr.Get("Location"))
+			if loc == "" {
+				return FetchResult{}, fmt.Errorf("%s: redirect missing Location header", u.String())
+			}
+			next, err := u.Parse(loc)
+			if err != nil {
+				return FetchResult{}, fmt.Errorf("%s: invalid redirect: %w", u.String(), err)
+			}
+			next, err = parseWebURL(next.String())
+			if err != nil {
+				return FetchResult{}, err
+			}
+			if u.Scheme == "https" && next.Scheme != "https" {
+				return FetchResult{}, fmt.Errorf("%s: refused https-to-http redirect", u.String())
+			}
+			if trace != nil {
+				trace.Hops = append(trace.Hops, RedirectHop{
+					Hop:              hop + 1,
+					URL:              u.String(),
+					Status:           status,
+					Mechanism:        "http_redirect",
+					LocationRaw:      loc,
+					LocationResolved: next.String(),
+					SetCookieNames:   extractCookieNames(hdr),
+				})
+			}
+			u = next
+			continue
+		}
+		if status < 200 || status > 299 {
+			return FetchResult{}, fmt.Errorf("%s: status %d", u.String(), status)
+		}
+		ct := hdr.Get("Content-Type")
+		if i := strings.Index(ct, ";"); i >= 0 {
+			ct = ct[:i]
+		}
+		normCT := strings.ToLower(strings.TrimSpace(ct))
+		if trace != nil {
+			trace.Hops = append(trace.Hops, RedirectHop{
+				Hop:            hop + 1,
+				URL:            u.String(),
+				Status:         status,
+				Mechanism:      "final_response",
+				ContentType:    normCT,
+				SetCookieNames: extractCookieNames(hdr),
+			})
+			trace.FinalURL = u.String()
+			trace.HopCount = len(trace.Hops)
+			trace.Complete = true
+			if normCT == "" || strings.Contains(normCT, "html") {
+				trace.MetaRefreshTargets, trace.JSRedirectIndicators = InspectHTMLRedirects(body, u.String())
+			}
+		}
+		return FetchResult{
+			Body:          body,
+			ContentType:   normCT,
+			FinalURL:      u.String(),
+			StatusCode:    status,
+			ETag:          strings.TrimSpace(hdr.Get("ETag")),
+			LastModified:  strings.TrimSpace(hdr.Get("Last-Modified")),
+			RedirectTrace: trace,
+		}, nil
+	}
+	return FetchResult{}, fmt.Errorf("%s: redirect limit reached", rawURL)
+}
+
+// Fetch retrieves rawURL while enforcing robots.txt, per-origin politeness, redirect validation,
+// and maxBytes (defaulting to MaxBytes when maxBytes <= 0). Returns body, MIME content type, and
+// final URL after any redirects.
+func (c *Client) Fetch(ctx context.Context, rawURL string, maxBytes int) ([]byte, string, string, error) {
+	res, err := c.FetchConditional(ctx, rawURL, maxBytes, "", "")
+	if err != nil {
+		return nil, "", "", err
+	}
+	return res.Body, res.ContentType, res.FinalURL, nil
+}
+
+// Get fetches url under the default MaxBytes ceiling, enforcing robots.txt and per-origin politeness.
+func Get(url string) ([]byte, string, error) {
+	body, ct, _, err := GetWithLimit(url, MaxBytes)
+	return body, ct, err
+}
+
+// GetWithLimit fetches url enforcing robots.txt, per-origin politeness, and maxBytes (default MaxBytes when <= 0).
+// Returns the raw body, normalized MIME content type, and final URL after redirects.
+func GetWithLimit(rawURL string, maxBytes int) ([]byte, string, string, error) {
+	return DefaultClient.Fetch(context.Background(), rawURL, maxBytes)
+}
+
+// Shape turns a fetched body into stored text. "raw" keeps it; "page" strips HTML to text;
+// "links" extracts normalized, sorted hyperlinks; "feed" renders RSS or Atom entries as text;
+// "json" re-indents so one line holds one key.
+func Shape(shape string, body []byte, contentType string) ([]byte, string) {
+	return ShapeWithBase(shape, body, contentType, "")
+}
+
+// ShapeWithBase turns a fetched body into stored text, using baseURL to resolve relative links
+// when shape is "links" or "components".
+func ShapeWithBase(shape string, body []byte, contentType, baseURL string) ([]byte, string) {
+	out, mime, err := ShapeWithContext(context.Background(), shape, body, contentType, baseURL, false, nil)
+	if err != nil {
+		return body, contentType
+	}
+	return out, mime
+}
+
+// ShapeWithContext shapes a fetched response body with explicit context, render representation,
+// and optional parser module selection (for shape="components").
+func ShapeWithContext(ctx context.Context, shape string, body []byte, contentType, baseURL string, rendered bool, parsers []string) ([]byte, string, error) {
+	if shape == "components" {
+		opts := pagecomp.DefaultOptions()
+		if len(parsers) > 0 {
+			sel, err := pagecomp.ParseModuleSelection(parsers)
+			if err != nil {
+				return nil, "", err
+			}
+			opts.Modules = &sel
+			opts.StaticScriptSyntax = sel.ScriptSyntax
+		}
+		rep := pagecomp.RepHTTPHTML
+		if rendered {
+			rep = pagecomp.RepRenderedDOM
+		}
+		doc, err := pagecomp.Extract(ctx, pagecomp.Input{
+			Body:           body,
+			DocumentURL:    baseURL,
+			ContentType:    contentType,
+			Representation: rep,
+		}, opts)
+		if err != nil {
+			return nil, "", err
+		}
+		out, err := doc.MarshalCanonical()
+		if err != nil {
+			return nil, "", err
+		}
+		return out, "application/json", nil
+	}
+	if shape == "feed" {
+		if out, err := Feed(body); err == nil {
+			return out, "text/plain", nil
+		}
+		return body, contentType, nil
+	}
+	if shape == "json" {
+		// indented so that a line is a key: grep finds one value, not the whole document
+		var buf bytes.Buffer
+		if err := json.Indent(&buf, body, "", " "); err == nil {
+			return buf.Bytes(), "application/json", nil
+		}
+		return body, contentType, nil
+	}
+	if shape == "links" {
+		if contentType == "" || strings.Contains(strings.ToLower(contentType), "html") {
+			return Links(body, baseURL), "text/plain", nil
+		}
+		return body, contentType, nil
+	}
+	if shape != "page" || !strings.Contains(strings.ToLower(contentType), "html") {
+		if contentType == "" {
+			contentType = "text/plain"
+		}
+		return body, contentType, nil
+	}
+	return []byte(HTMLToText(string(body))), "text/plain", nil
+}
+
+func isBoilerplateTag(tag string) bool {
+	switch tag {
+	case "script", "style", "noscript", "svg", "head", "nav", "footer", "aside", "template":
+		return true
+	default:
+		return false
+	}
+}
+
+func isBlockTag(tag string) bool {
+	switch tag {
+	case "p", "div", "br", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6",
+		"tr", "td", "th", "table", "section", "article", "header", "main", "pre",
+		"blockquote", "hr", "dt", "dd":
+		return true
+	default:
+		return false
+	}
+}
+
+// HTMLToText parses HTML5 with golang.org/x/net/html, strips dynamic boilerplate
+// (HTML comments, script, style, noscript, svg, head, nav, footer, aside, template),
+// and emits normalized visible text so boilerplate-only changes hash identically (R-21).
+func HTMLToText(s string) string {
+	doc, err := html.Parse(strings.NewReader(s))
+	if err != nil {
+		return "\n"
+	}
+	var out strings.Builder
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		switch n.Type {
+		case html.CommentNode, html.DoctypeNode:
+			return
+		case html.ElementNode:
+			tag := strings.ToLower(n.Data)
+			if isBoilerplateTag(tag) {
+				return
+			}
+			block := isBlockTag(tag)
+			if block {
+				out.WriteByte('\n')
+			}
+			for c := n.FirstChild; c != nil; c = c.NextSibling {
+				walk(c)
+			}
+			if block {
+				out.WriteByte('\n')
+			}
+		case html.TextNode:
+			if strings.TrimSpace(n.Data) == "" {
+				out.WriteByte(' ')
+				return
+			}
+			out.WriteString(n.Data)
+		default:
+			for c := n.FirstChild; c != nil; c = c.NextSibling {
+				walk(c)
+			}
+		}
+	}
+	walk(doc)
+	txt := reSpaces.ReplaceAllString(out.String(), " ")
+	lines := strings.Split(txt, "\n")
+	for i := range lines {
+		lines[i] = strings.TrimSpace(lines[i])
+	}
+	txt = strings.Join(lines, "\n")
+	txt = reLines.ReplaceAllString(txt, "\n\n")
+	trimmed := strings.TrimSpace(txt)
+	if trimmed == "" {
+		return "\n"
+	}
+	return trimmed + "\n"
+}

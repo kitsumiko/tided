@@ -1,0 +1,96 @@
+# Extending the TIDED Crawler Core
+
+TIDED is built as a modular local substrate: **data freshness and bounded reads** stay in the
+keeper daemon, while **acquisition, structural observation, skills, and policy decisions** attach
+through explicit, open contracts ([DR-003](../decisions/DR-003-open-source-scope-and-contracts.md),
+[DR-006](../decisions/DR-006-structural-capture-and-policy-export.md)).
+
+Start from the runnable template in [examples/crawler-core-template/](../../examples/crawler-core-template/).
+
+## 1. Modules and Timers (`tided.toml`)
+
+Every tracked source is a `[[module]]` block with explicit timing controls:
+
+| Key | Purpose | Bounds / Default |
+|---|---|---|
+| `schedule` | Freshness interval before the module marks `stale: true` and refetches | Go duration (default `1h`, `10s` for `folder`) |
+| `host_interval` | Minimum gap between requests to the same origin | Go duration (default `250ms`; raised by `robots.txt` `Crawl-delay`) |
+| `max_concurrent` | In-flight request limit per origin | integer (default `1`) |
+| `render_wait` | Bounded JS settle wait forwarded to Chrome (`--virtual-time-budget`) and external drivers (`render_wait_ms`) | `0s`..`60s` (default `5s` when rendering) |
+
+## 2. Observation Modes and Parser Lenses
+
+Separate *how* a source is stored (`capture`) from *which structural lenses* inspect it (`shape`,
+`parsers`):
+
+- **`shape = "components"`** (or offline **`tided parse`**) extracts clean-room HTML5 structure
+  (`tided.page-components/v1`, [page-components.md](../design/page-components.md)) with exact
+  `[byte_start, byte_end)` source spans, inline phrase recovery, redacted controls, frame gaps, and
+  non-executing static JS lexical syntax.
+- **`parsers = [...]`** toggles individual observation lenses (`all`, `text`, `links`, `controls`,
+  `frames`, `scripts`, `script_syntax`, `tables`, `media`). Any disabled lens records
+  `not_requested` and exports JSON `null` in `tided features` — never `"0"`.
+- **`capture = "snapshot" | "package" | "screenshot"`** selects single-projection storage
+  (`snapshot`, default), atomic multi-file capture (`package`: `index`, `raw.html`,
+  `components.json`, `links.txt`, optional `redirects.json`, optional `screenshot.png`), or
+  viewport PNG capture (`screenshot`, fail-closed when no browser is installed).
+
+## 3. Opt-In Tools and the Basic Redirect Follower
+
+Tools stay completely off unless declared so routine freshness fetches pay zero overhead
+([crawler-core-modes.md](../design/crawler-core-modes.md)):
+
+- **`tools = ["redirect_trace"]`** enables TIDED's built-in polite linear redirect follower
+  (`tided.redirect-trace/v1` stored in `redirects.json`): follows RFC 9110 `3xx` hops up to 5
+  hops, refuses `https`-to-`http` downgrades, records sorted `set_cookie_names` only (stripping all
+  cookie values), and statically detects `<meta http-equiv="refresh">` and inline JS redirect
+  patterns without executing JavaScript.
+- **`tools = ["screenshot"]`** attaches a viewport PNG (`screenshot.png`) alongside a `snapshot` or
+  `package` capture without concatenating binary bytes into default text reads.
+
+### Linking external open-source tools (credit & ecosystem boundaries)
+
+TIDED intentionally keeps its built-in fetcher small, polite, and `CGO_ENABLED=0`. When you need
+deeper browser scripting, specialized redirect/HTTP probing, or policy evaluation, wire dedicated
+open-source projects into TIDED's open contracts:
+
+- **Browser automation:** [Playwright](https://playwright.dev/) and
+  [Selenium](https://www.selenium.dev/) via `driver = "playwright"` / `driver = "selenium"`
+  speaking `fetch-worker` JSON.
+- **HTTP & redirect inspection:** [curl](https://curl.se/) and
+  [ProjectDiscovery httpx](https://github.com/projectdiscovery/httpx) for custom diagnostic
+  wrappers behind a `tided-driver-<slug>` adapter.
+- **Agent transport:** [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) via
+  `tided mcp`.
+- **Formulaic policy gating:** [Graphula](https://github.com/VeronAImars/graphula) (`graphula/v1`)
+  via `tided features` and `tided gate`.
+
+## 4. Adding an External Driver (`tided-driver-<slug>`)
+
+1. Copy [examples/crawler-core-template/drivers/template-driver.sh](../../examples/crawler-core-template/drivers/template-driver.sh).
+2. Read one `WorkerRequest` JSON object from `stdin` and write one `WorkerResponse` JSON object to
+   `stdout` ([pluggable-drivers.md](../design/pluggable-drivers.md)).
+3. Select `driver = "<slug>"` in `tided.toml` (strict slug `^[a-z0-9][a-z0-9_-]{0,31}$`) and
+   register the executable via `$TIDED_DRIVER_<UPPER_SLUG>` or `tided-driver-<slug>` on `PATH`.
+   TIDED runs your driver inside the same stripped-env (`$TIDED_HOME` withheld), empty temp-dir,
+   bounded-pipe sandbox as the built-in worker.
+
+## 5. Adding Agent Skills (`tided mcp`)
+
+Skills stay decoupled from the keeper daemon so agents never gain crawl or store-write privileges
+through a read endpoint:
+
+- Start from [examples/crawler-core-template/skills/template-skill.md](../../examples/crawler-core-template/skills/template-skill.md).
+- Connect Claude Code, Cursor, Codex, or a local model (`harness/toolcalls.py`) to `tided mcp`
+  inside any project directory with a `tided.toml`.
+- Every read returns `fresh_as_of`, `changed_since`, `stale`, `sha256`, `source`, `content_type`,
+  `bytes`, `tokens_estimate`, and `truncated` under the project's `[budget]` ceilings.
+
+## 6. Adding Formula Policy Gates (`tided features`, `tided gate`)
+
+- Export deterministic JSONL features from any stored project:
+  `tided features [-project P] [-module M] [-graph PATH]`.
+- Evaluate or diff policy revisions with an operator-installed `graphula` binary:
+  `tided gate -graph examples/policy-gate/escalation.graphula.json [-compare v2.json] -output decision`.
+- See [docs/design/formula-policy-gates.md](../design/formula-policy-gates.md) and
+  [examples/policy-gate/](../../examples/policy-gate/).

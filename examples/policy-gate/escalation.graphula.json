@@ -1,0 +1,177 @@
+{
+  "schema": "graphula/v1",
+  "id": "tided-capture-escalation-v1",
+  "title": "TIDED Clean-Room Capture Escalation and Coverage Policy (v1)",
+  "description": "Domain-agnostic capture escalation policy routing stored TIDED modules across stay_http, escalate_render, keep_rendered, hold_partial, hold_stale, unresolved (when parser lenses were off), and outside_scope (non-HTML or unparsed captures).",
+  "domain": "tided-capture-escalation",
+  "params": [
+    { "name": "raw_bytes", "unit": "bytes", "min": "0", "max": "10000000", "default": "0" },
+    { "name": "components_emitted", "unit": "components", "min": "0", "max": "10000", "default": "0" },
+    { "name": "scripts_count", "unit": "scripts", "min": "0", "max": "500", "default": "0" },
+    { "name": "frames_count", "unit": "frames", "min": "0", "max": "200", "default": "0" }
+  ],
+  "circumstances": [
+    {
+      "name": "representation",
+      "values": ["http_html", "rendered_dom", "raw_html", "none"],
+      "default": "http_html"
+    },
+    {
+      "name": "coverage_status",
+      "values": ["complete", "partial", "unsupported", "unavailable", "unparsed"],
+      "default": "complete"
+    },
+    {
+      "name": "stale",
+      "values": ["false", "true"],
+      "default": "false"
+    },
+    {
+      "name": "has_errors",
+      "values": ["false", "true"],
+      "default": "false"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "signals",
+      "description": "Derived capture observation tags with explicit scope and missingness gating",
+      "citations": ["tided.policy/v1#capture-signals"],
+      "expr": {
+        "op": "when",
+        "label": "signals_scope_gate",
+        "cond": {
+          "op": "or",
+          "args": [
+            { "op": "circumstance_eq", "name": "coverage_status", "value": "unsupported" },
+            { "op": "circumstance_eq", "name": "coverage_status", "value": "unavailable" },
+            { "op": "circumstance_eq", "name": "coverage_status", "value": "unparsed" }
+          ]
+        },
+        "then": { "op": "outside_scope", "boundary": "non-HTML or unparsed capture" },
+        "else": {
+          "op": "when",
+          "label": "signals_components_known",
+          "cond": { "op": "param_missing", "name": "components_emitted" },
+          "then": { "op": "unresolved", "missing": "components_emitted" },
+          "else": {
+            "op": "when",
+            "label": "signals_scripts_known",
+            "cond": { "op": "param_missing", "name": "scripts_count" },
+            "then": { "op": "unresolved", "missing": "scripts_count" },
+            "else": {
+              "op": "set_union",
+              "args": [
+                {
+                  "op": "tag_if",
+                  "label": "sig_thin_js_shell",
+                  "cond": {
+                    "op": "and",
+                    "args": [
+                      { "op": "circumstance_eq", "name": "representation", "value": "http_html" },
+                      {
+                        "op": "cmp",
+                        "cmp": ">=",
+                        "lhs": { "op": "param", "name": "scripts_count" },
+                        "rhs": { "op": "const", "value": "1" }
+                      },
+                      {
+                        "op": "cmp",
+                        "cmp": "<",
+                        "lhs": { "op": "param", "name": "components_emitted" },
+                        "rhs": { "op": "const", "value": "12" }
+                      }
+                    ]
+                  },
+                  "tag": "thin_js_shell"
+                },
+                {
+                  "op": "tag_if",
+                  "label": "sig_partial_coverage",
+                  "cond": { "op": "circumstance_eq", "name": "coverage_status", "value": "partial" },
+                  "tag": "partial_coverage"
+                },
+                {
+                  "op": "tag_if",
+                  "label": "sig_stale_or_errored",
+                  "cond": {
+                    "op": "or",
+                    "args": [
+                      { "op": "circumstance_eq", "name": "stale", "value": "true" },
+                      { "op": "circumstance_eq", "name": "has_errors", "value": "true" }
+                    ]
+                  },
+                  "tag": "stale_or_errored"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "decision",
+      "description": "Ordered capture escalation decision preserving 3-valued epistemic boundaries",
+      "citations": ["tided.policy/v1#capture-escalation"],
+      "expr": {
+        "op": "first_match",
+        "label": "escalation_chain",
+        "cases": [
+          {
+            "name": "unsupported_or_unparsed",
+            "cond": {
+              "op": "or",
+              "args": [
+                { "op": "circumstance_eq", "name": "coverage_status", "value": "unsupported" },
+                { "op": "circumstance_eq", "name": "coverage_status", "value": "unavailable" },
+                { "op": "circumstance_eq", "name": "coverage_status", "value": "unparsed" }
+              ]
+            },
+            "then": { "op": "outside_scope", "boundary": "non-HTML or unparsed capture" }
+          },
+          {
+            "name": "stale_or_errored",
+            "cond": {
+              "op": "or",
+              "args": [
+                { "op": "circumstance_eq", "name": "stale", "value": "true" },
+                { "op": "circumstance_eq", "name": "has_errors", "value": "true" }
+              ]
+            },
+            "then": { "op": "sym", "value": "hold_stale" }
+          },
+          {
+            "name": "partial_coverage",
+            "cond": { "op": "circumstance_eq", "name": "coverage_status", "value": "partial" },
+            "then": { "op": "sym", "value": "hold_partial" }
+          },
+          {
+            "name": "missing_components",
+            "cond": { "op": "param_missing", "name": "components_emitted" },
+            "then": { "op": "unresolved", "missing": "components_emitted" }
+          },
+          {
+            "name": "missing_scripts",
+            "cond": { "op": "param_missing", "name": "scripts_count" },
+            "then": { "op": "unresolved", "missing": "scripts_count" }
+          },
+          {
+            "name": "already_rendered",
+            "cond": { "op": "circumstance_eq", "name": "representation", "value": "rendered_dom" },
+            "then": { "op": "sym", "value": "keep_rendered" }
+          },
+          {
+            "name": "escalate_thin_js_shell",
+            "cond": {
+              "op": "has_tag",
+              "expr": { "op": "ref", "node": "signals" },
+              "tag": "thin_js_shell"
+            },
+            "then": { "op": "sym", "value": "escalate_render" }
+          }
+        ],
+        "default": { "op": "sym", "value": "stay_http" }
+      }
+    }
+  ]
+}

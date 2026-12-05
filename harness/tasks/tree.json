@@ -1,0 +1,14 @@
+[
+ {"id": "t01", "q": "What value does current_phase have in docs/PHASES.md?", "expect": ["M2"]},
+ {"id": "t02", "q": "What is the default value of tokens_per_day in the manifest example in docs/DESIGN.md?", "expect": ["400000", "400,000", "400_000", "400 000"]},
+ {"id": "t03", "q": "What is the file name of the unix socket the daemon listens on, according to docs/DESIGN.md?", "expect": ["tided.sock"]},
+ {"id": "t04", "q": "What is the Go module path of the MCP SDK named in docs/DESIGN.md?", "expect": ["modelcontextprotocol/go-sdk"]},
+ {"id": "t05", "q": "Which requirement id in docs/REQUIREMENTS.md says that no step of install or operation needs root?", "expect": ["R-27"]},
+ {"id": "t06", "q": "What is the title of milestone M1 in docs/PHASES.md?", "expect": ["manifest"]},
+ {"id": "t07", "q": "Which numbered section of docs/DESIGN.md is about launchd?", "expect": ["5.6"]},
+ {"id": "t08", "q": "Which decision record in docs/decisions decides the open-source scope and contract boundary?", "expect": ["DR-003"]},
+ {"id": "t09", "q": "How many decision records (files named DR-*) are in docs/decisions, and what are their ids?", "expect": ["three", "3"]},
+ {"id": "t10", "q": "What is the name of the script the README says to run before every commit?", "expect": ["check.sh"]},
+ {"id": "t11", "q": "In the MCP envelope described in docs/DESIGN.md, which field carries the UTC time of the last successful fetch that produced the content?", "expect": ["fresh_as_of"]},
+ {"id": "t12", "q": "Does the repository contain a file named LICENSE at its root? Answer yes or no and name one other root-level markdown file.", "expect": ["yes", "no"]}
+]

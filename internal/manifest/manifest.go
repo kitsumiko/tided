@@ -1,0 +1,258 @@
+// Package manifest reads tided.toml (docs/DESIGN.md §6.1): the project, its modules and its budget.
+// The manifest is found by walking up from a directory, so `tided mcp` run anywhere inside a
+// checkout serves that checkout's project.
+package manifest
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/BurntSushi/toml"
+
+	"github.com/tided-io/tided/internal/fetch"
+	"github.com/tided-io/tided/internal/news"
+	"github.com/tided-io/tided/internal/pagecomp"
+	"github.com/tided-io/tided/internal/store"
+)
+
+const FileName = "tided.toml"
+
+type Project struct {
+	Name string `toml:"name"`
+}
+
+type Module struct {
+	News          *news.Config `toml:"news"`
+	Name          string       `toml:"name"`
+	Source        string       `toml:"source"`
+	Schedule      string       `toml:"schedule"`
+	Shape         string       `toml:"shape"`
+	Render        bool         `toml:"render"`
+	MaxPages      int          `toml:"max_pages"`
+	HostInterval  string       `toml:"host_interval"`
+	MaxConcurrent int          `toml:"max_concurrent"`
+	Include       []string     `toml:"include"`
+	Exclude       []string     `toml:"exclude"`
+	Parsers       []string     `toml:"parsers"`
+	Driver        string       `toml:"driver"`
+	RenderWait    string       `toml:"render_wait"`
+	Capture       string       `toml:"capture"`
+	Tools         []string     `toml:"tools"`
+}
+
+// Budget is §6.4; every key optional, defaults as in §6.1. Enforced at M1.3.
+type Budget struct {
+	BytesPerFetch string `toml:"bytes_per_fetch"`
+	BytesPerRead  string `toml:"bytes_per_read"`
+	TokensPerRead int    `toml:"tokens_per_read"`
+	TokensPerDay  int    `toml:"tokens_per_day"`
+}
+
+type Manifest struct {
+	Project Project  `toml:"project"`
+	Modules []Module `toml:"module"`
+	Budget  Budget   `toml:"budget"`
+	Path    string   `toml:"-"` // where it was read from
+}
+
+// Find walks up from dir to the root looking for tided.toml. "" when none.
+func Find(dir string) string {
+	dir, _ = filepath.Abs(dir)
+	for {
+		p := filepath.Join(dir, FileName)
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
+}
+
+// Load reads and validates a manifest file.
+func Load(path string) (*Manifest, error) {
+	var m Manifest
+	metadata, err := toml.DecodeFile(path, &m)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	for _, key := range metadata.Undecoded() {
+		if strings.HasPrefix(key.String(), "module.news.") {
+			return nil, fmt.Errorf("%s: unknown news option %s", path, key.String())
+		}
+	}
+	m.Path = path
+	if m.Project.Name == "" {
+		m.Project.Name = filepath.Base(filepath.Dir(path))
+	}
+	if m.Budget.BytesPerFetch == "" {
+		m.Budget.BytesPerFetch = "8MB"
+	}
+	if m.Budget.BytesPerRead == "" {
+		m.Budget.BytesPerRead = "256KB"
+	}
+	if m.Budget.TokensPerRead == 0 {
+		m.Budget.TokensPerRead = 8000
+	}
+	if m.Budget.TokensPerDay == 0 {
+		m.Budget.TokensPerDay = 400000
+	}
+	seen := map[string]bool{}
+	for i := range m.Modules {
+		mod := &m.Modules[i]
+		if mod.Name == "" || mod.Source == "" {
+			return nil, fmt.Errorf("%s: module %d needs name and source", path, i+1)
+		}
+		if seen[mod.Name] {
+			return nil, fmt.Errorf("%s: module name %q declared twice", path, mod.Name)
+		}
+		seen[mod.Name] = true
+		if mod.Schedule == "" {
+			mod.Schedule = "1h"
+		}
+		if _, err := time.ParseDuration(mod.Schedule); err != nil {
+			return nil, fmt.Errorf("%s: module %q schedule: %w", path, mod.Name, err)
+		}
+		if mod.Shape == "" {
+			mod.Shape = "page"
+		}
+		if mod.News != nil && mod.Shape != "news" {
+			return nil, fmt.Errorf("%s: module %q news options require shape=news", path, mod.Name)
+		}
+		if len(mod.Parsers) > 0 {
+			if mod.Shape != "components" && mod.Capture != fetch.CapturePackage {
+				return nil, fmt.Errorf("%s: module %q parsers option requires shape=components or capture=package", path, mod.Name)
+			}
+			if _, err := pagecomp.ParseModuleSelection(mod.Parsers); err != nil {
+				return nil, fmt.Errorf("%s: module %q: %w", path, mod.Name, err)
+			}
+		}
+		if mod.Driver != "" || mod.RenderWait != "" || mod.Capture != "" || len(mod.Tools) > 0 {
+			if mod.Shape == "folder" || mod.Shape == "news" {
+				return nil, fmt.Errorf("%s: module %q: driver, render_wait, capture, and tools apply only to HTTP shapes", path, mod.Name)
+			}
+			if err := fetch.ValidateDriver(mod.Driver); err != nil {
+				return nil, fmt.Errorf("%s: module %q: %w", path, mod.Name, err)
+			}
+			if _, err := fetch.ValidateRenderWait(mod.RenderWait); err != nil {
+				return nil, fmt.Errorf("%s: module %q: %w", path, mod.Name, err)
+			}
+			if err := fetch.ValidateCapture(mod.Capture); err != nil {
+				return nil, fmt.Errorf("%s: module %q: %w", path, mod.Name, err)
+			}
+			tools, err := fetch.ValidateTools(mod.Tools)
+			if err != nil {
+				return nil, fmt.Errorf("%s: module %q: %w", path, mod.Name, err)
+			}
+			mod.Tools = tools
+			if mod.Shape == "pages" && (mod.Capture == fetch.CapturePackage || mod.Capture == fetch.CaptureScreenshot || len(mod.Tools) > 0) {
+				return nil, fmt.Errorf("%s: module %q: shape=pages supports capture=snapshot without single-page tools", path, mod.Name)
+			}
+		}
+		switch mod.Shape {
+		case "news":
+			config := news.Config{}
+			if mod.News != nil {
+				config = *mod.News
+			}
+			if err := config.Validate(mod.Source); err != nil {
+				return nil, fmt.Errorf("%s: module %q: %w", path, mod.Name, err)
+			}
+			if d, _ := time.ParseDuration(mod.Schedule); d <= 0 {
+				return nil, fmt.Errorf("news schedule must be positive")
+			}
+		case "page", "pages", "raw", "feed", "json", "links", "components":
+			if !strings.HasPrefix(mod.Source, "http://") && !strings.HasPrefix(mod.Source, "https://") {
+				return nil, fmt.Errorf("%s: module %q source %q: a %s module needs an http(s) source", path, mod.Name, mod.Source, mod.Shape)
+			}
+			if mod.HostInterval != "" {
+				d, err := time.ParseDuration(mod.HostInterval)
+				if err != nil || d < 0 {
+					return nil, fmt.Errorf("%s: module %q host_interval %q: want non-negative Go duration", path, mod.Name, mod.HostInterval)
+				}
+			}
+			if mod.MaxPages < 0 {
+				return nil, fmt.Errorf("%s: module %q max_pages %d: must be non-negative", path, mod.Name, mod.MaxPages)
+			}
+			if mod.MaxConcurrent < 0 {
+				return nil, fmt.Errorf("%s: module %q max_concurrent %d: must be non-negative", path, mod.Name, mod.MaxConcurrent)
+			}
+			for _, pat := range mod.Include {
+				if _, err := regexp.Compile(pat); err != nil {
+					return nil, fmt.Errorf("%s: module %q include regex %q: %w", path, mod.Name, pat, err)
+				}
+			}
+			for _, pat := range mod.Exclude {
+				if _, err := regexp.Compile(pat); err != nil {
+					return nil, fmt.Errorf("%s: module %q exclude regex %q: %w", path, mod.Name, pat, err)
+				}
+			}
+		case "folder":
+			// a folder source is a path relative to the manifest; stored absolute
+			if !filepath.IsAbs(mod.Source) {
+				mod.Source = filepath.Clean(filepath.Join(filepath.Dir(path), mod.Source))
+			}
+			if st, err := os.Stat(mod.Source); err != nil || !st.IsDir() {
+				return nil, fmt.Errorf("%s: module %q folder %q: not a directory", path, mod.Name, mod.Source)
+			}
+			if mod.Schedule == "1h" {
+				mod.Schedule = "10s" // refreshed on change: the daemon's tick re-reads it and stores only when it differs
+			}
+		default:
+			return nil, fmt.Errorf("%s: module %q shape %q: want page, pages, raw, json, feed, links, components, folder or news", path, mod.Name, mod.Shape)
+		}
+	}
+	return &m, nil
+}
+
+// LoadFrom finds and loads the manifest for a directory; ErrNone when there is none.
+var ErrNone = errors.New("no tided.toml found")
+
+func LoadFrom(dir string) (*Manifest, error) {
+	p := Find(dir)
+	if p == "" {
+		return nil, ErrNone
+	}
+	return Load(p)
+}
+
+// Apply writes every module of the manifest into the store under the project's name.
+func (m *Manifest) Apply() ([]store.Module, error) {
+	var out []store.Module
+	if err := store.PutBudget(m.Project.Name, store.Budget(m.Budget)); err != nil {
+		return nil, err
+	}
+	for _, mod := range m.Modules {
+		sm := store.Module{
+			Project:       m.Project.Name,
+			Name:          mod.Name,
+			Source:        mod.Source,
+			Schedule:      mod.Schedule,
+			Shape:         mod.Shape,
+			News:          mod.News,
+			Render:        mod.Render,
+			MaxPages:      mod.MaxPages,
+			HostInterval:  mod.HostInterval,
+			MaxConcurrent: mod.MaxConcurrent,
+			Include:       mod.Include,
+			Exclude:       mod.Exclude,
+			Parsers:       mod.Parsers,
+			Driver:        mod.Driver,
+			RenderWait:    mod.RenderWait,
+			Capture:       mod.Capture,
+			Tools:         mod.Tools,
+		}
+		if err := store.Add(sm); err != nil {
+			return out, err
+		}
+		out = append(out, sm)
+	}
+	return out, nil
+}

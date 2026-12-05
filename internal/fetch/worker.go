@@ -1,0 +1,422 @@
+package fetch
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/tided-io/tided/internal/store"
+)
+
+type limitedBuffer struct {
+	buf bytes.Buffer
+	max int
+}
+
+func (l *limitedBuffer) Write(p []byte) (int, error) {
+	if rem := l.max - l.buf.Len(); rem > 0 {
+		if len(p) > rem {
+			l.buf.Write(p[:rem])
+		} else {
+			l.buf.Write(p)
+		}
+	}
+	return len(p), nil
+}
+
+func (l *limitedBuffer) String() string { return l.buf.String() }
+
+// WorkerRequest is the minimal single-module fetch task passed to the isolated fetch-worker subprocess.
+// It carries zero store paths, zero project identifiers, and zero data from other modules (R-17).
+type WorkerRequest struct {
+	Source         string   `json:"source"`
+	Shape          string   `json:"shape"`
+	MaxBytes       int      `json:"max_bytes,omitempty"`
+	HostIntervalMS int64    `json:"host_interval_ms,omitempty"`
+	MaxConcurrent  int      `json:"max_concurrent,omitempty"`
+	MaxPages       int      `json:"max_pages,omitempty"`
+	Include        []string `json:"include,omitempty"`
+	Exclude        []string `json:"exclude,omitempty"`
+	Parsers        []string `json:"parsers,omitempty"`
+	Driver         string   `json:"driver,omitempty"`
+	RenderWaitMS   int      `json:"render_wait_ms,omitempty"`
+	Capture        string   `json:"capture,omitempty"`
+	Tools          []string `json:"tools,omitempty"`
+	Render         bool     `json:"render,omitempty"`
+	BrowserPath    string   `json:"browser_path,omitempty"`
+	ETag           string   `json:"etag,omitempty"`
+	LastModified   string   `json:"last_modified,omitempty"`
+}
+
+// WorkerFile is one fetched and shaped file returned from the isolated worker subprocess.
+type WorkerFile struct {
+	Path     string `json:"path"`
+	Content  []byte `json:"content"`
+	MIMEType string `json:"mime_type"`
+}
+
+// WorkerResponse is returned as JSON on stdout by the isolated fetch-worker subprocess.
+type WorkerResponse struct {
+	Files        []WorkerFile `json:"files,omitempty"`
+	FinalURL     string       `json:"final_url,omitempty"`
+	ContentType  string       `json:"content_type,omitempty"`
+	RawBytes     int          `json:"raw_bytes,omitempty"`
+	NotModified  bool         `json:"not_modified,omitempty"`
+	ETag         string       `json:"etag,omitempty"`
+	LastModified string       `json:"last_modified,omitempty"`
+	Error        string       `json:"error,omitempty"`
+}
+
+// ToStoreFiles converts worker files into store.File slices for atomic storage by the daemon.
+func (r WorkerResponse) ToStoreFiles() []store.File {
+	out := make([]store.File, 0, len(r.Files))
+	for _, f := range r.Files {
+		out = append(out, store.File{Path: f.Path, Content: f.Content, MIMEType: f.MIMEType})
+	}
+	return out
+}
+
+// ExecuteWorker performs a single fetch task inside the isolated worker process using a fresh polite Client.
+func ExecuteWorker(ctx context.Context, req WorkerRequest) WorkerResponse {
+	return ExecuteWorkerWithClient(ctx, NewClient(), req)
+}
+
+// ExecuteWorkerWithClient executes a worker request against a supplied Client (used by tests and the worker entrypoint).
+func ExecuteWorkerWithClient(ctx context.Context, c *Client, req WorkerRequest) WorkerResponse {
+	if c == nil {
+		c = NewClient()
+	}
+	if req.HostIntervalMS > 0 {
+		c.MinInterval = time.Duration(req.HostIntervalMS) * time.Millisecond
+	}
+	if req.MaxConcurrent > 0 {
+		c.MaxConcurrent = req.MaxConcurrent
+	}
+	maxBytes := req.MaxBytes
+	if maxBytes <= 0 {
+		maxBytes = MaxBytes
+	}
+
+	if err := ValidateDriver(req.Driver); err != nil {
+		return WorkerResponse{Error: err.Error()}
+	}
+	if err := ValidateCapture(req.Capture); err != nil {
+		return WorkerResponse{Error: err.Error()}
+	}
+	tools, err := ValidateTools(req.Tools)
+	if err != nil {
+		return WorkerResponse{Error: err.Error()}
+	}
+
+	captureMode := strings.TrimSpace(req.Capture)
+	if captureMode == "" {
+		captureMode = CaptureSnapshot
+	}
+	if req.Shape == "pages" && (captureMode != CaptureSnapshot || len(tools) > 0) {
+		return WorkerResponse{Error: "shape=pages supports capture=snapshot without single-page tools"}
+	}
+	useRender := req.Render || strings.EqualFold(strings.TrimSpace(req.Driver), "chrome")
+
+	if captureMode == CaptureScreenshot {
+		pngBytes, finalURL, err := c.FetchScreenshot(ctx, req.Source, maxBytes, req.BrowserPath, req.RenderWaitMS, DefaultScreenshotViewport)
+		if err != nil {
+			return WorkerResponse{Error: err.Error()}
+		}
+		files, err := BuildCaptureScreenshot(pngBytes, finalURL, DefaultScreenshotViewport, req.RenderWaitMS, req.Driver)
+		if err != nil {
+			return WorkerResponse{Error: err.Error()}
+		}
+		return WorkerResponse{
+			Files:       files,
+			FinalURL:    finalURL,
+			ContentType: "application/json",
+			RawBytes:    len(pngBytes),
+		}
+	}
+
+	if req.Shape == "pages" {
+		files, maxRawBytes, err := c.crawlPagesWithStats(ctx, req.Source, PagesOptions{
+			MaxBytes:    maxBytes,
+			MaxPages:    req.MaxPages,
+			Include:     req.Include,
+			Exclude:     req.Exclude,
+			Render:      useRender,
+			BrowserPath: req.BrowserPath,
+		})
+		if err != nil {
+			return WorkerResponse{Error: err.Error()}
+		}
+		wf := make([]WorkerFile, 0, len(files))
+		for _, f := range files {
+			wf = append(wf, WorkerFile{Path: f.Path, Content: f.Content, MIMEType: f.MIMEType})
+		}
+		return WorkerResponse{Files: wf, FinalURL: req.Source, ContentType: "text/plain", RawBytes: maxRawBytes}
+	}
+
+	needTrace := HasTool(tools, ToolRedirectTrace)
+	needShot := HasTool(tools, ToolScreenshot)
+
+	var body []byte
+	var ct, finalURL, etag, lastModified string
+	var httpStatus int
+	var trace *RedirectTrace
+	if useRender {
+		targetURL := req.Source
+		if needTrace {
+			trRes, trErr := c.FetchConditionalWithOptions(ctx, req.Source, maxBytes, "", "", true)
+			if trErr != nil {
+				return WorkerResponse{Error: trErr.Error()}
+			}
+			trace = trRes.RedirectTrace
+			httpStatus = trRes.StatusCode
+			if trRes.FinalURL != "" {
+				targetURL = trRes.FinalURL
+			}
+		}
+		body, ct, finalURL, err = c.FetchRenderedWithWait(ctx, targetURL, maxBytes, req.BrowserPath, req.RenderWaitMS)
+		if err != nil {
+			return WorkerResponse{Error: err.Error()}
+		}
+		if trace != nil && (ct == "" || strings.Contains(ct, "html")) {
+			trace.MetaRefreshTargets, trace.JSRedirectIndicators = InspectHTMLRedirects(body, finalURL)
+		}
+	} else {
+		var res FetchResult
+		res, err = c.FetchConditionalWithOptions(ctx, req.Source, maxBytes, req.ETag, req.LastModified, needTrace)
+		if err != nil {
+			return WorkerResponse{Error: err.Error()}
+		}
+		if res.NotModified {
+			return WorkerResponse{
+				FinalURL:     res.FinalURL,
+				NotModified:  true,
+				ETag:         res.ETag,
+				LastModified: res.LastModified,
+			}
+		}
+		body, ct, finalURL, etag, lastModified = res.Body, res.ContentType, res.FinalURL, res.ETag, res.LastModified
+		httpStatus = res.StatusCode
+		trace = res.RedirectTrace
+	}
+
+	var shotBytes []byte
+	if needShot {
+		shotBytes, _, err = c.FetchScreenshot(ctx, finalURL, maxBytes, req.BrowserPath, req.RenderWaitMS, DefaultScreenshotViewport)
+		if err != nil {
+			return WorkerResponse{Error: err.Error()}
+		}
+	}
+
+	if captureMode == CapturePackage {
+		files, err := BuildCapturePackage(ctx, PackageBuildInput{
+			RawBody:      body,
+			ContentType:  ct,
+			FinalURL:     finalURL,
+			HTTPStatus:   httpStatus,
+			Rendered:     useRender,
+			RenderWaitMS: req.RenderWaitMS,
+			Driver:       req.Driver,
+			Parsers:      req.Parsers,
+			Tools:        tools,
+			Trace:        trace,
+			Screenshot:   shotBytes,
+		})
+		if err != nil {
+			return WorkerResponse{Error: err.Error()}
+		}
+		return WorkerResponse{
+			Files:        files,
+			FinalURL:     finalURL,
+			ContentType:  "application/json",
+			RawBytes:     len(body),
+			ETag:         etag,
+			LastModified: lastModified,
+		}
+	}
+
+	content, mime, err := ShapeWithContext(ctx, req.Shape, body, ct, finalURL, useRender, req.Parsers)
+	if err != nil {
+		return WorkerResponse{Error: err.Error()}
+	}
+	files := []WorkerFile{{Path: store.Path, Content: content, MIMEType: mime}}
+	if trace != nil {
+		traceJSON, err := trace.MarshalCanonical()
+		if err != nil {
+			return WorkerResponse{Error: err.Error()}
+		}
+		files = append(files, WorkerFile{Path: "redirects.json", Content: traceJSON, MIMEType: "application/json"})
+	}
+	if len(shotBytes) > 0 {
+		files = append(files, WorkerFile{Path: "screenshot.png", Content: shotBytes, MIMEType: "image/png"})
+	}
+	return WorkerResponse{
+		Files:        files,
+		FinalURL:     finalURL,
+		ContentType:  mime,
+		RawBytes:     len(body),
+		ETag:         etag,
+		LastModified: lastModified,
+	}
+}
+
+// sanitizedWorkerEnv builds a minimal child environment that omits $TIDED_HOME, $HOME, and any
+// store credentials or sibling module configuration (R-17).
+func sanitizedWorkerEnv(tmpDir string) []string {
+	allow := []string{
+		"PATH",
+		"SSL_CERT_FILE",
+		"SSL_CERT_DIR",
+		"HTTP_PROXY",
+		"HTTPS_PROXY",
+		"NO_PROXY",
+		"http_proxy",
+		"https_proxy",
+		"no_proxy",
+		"TIDED_BROWSER",
+		"SYSTEMROOT",
+		"WINDIR",
+	}
+	env := make([]string, 0, len(allow)+3)
+	env = append(env, "TMPDIR="+tmpDir, "TEMP="+tmpDir, "TMP="+tmpDir)
+	for _, k := range allow {
+		if v, ok := os.LookupEnv(k); ok && v != "" {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
+}
+
+// RunWorker executes one fetch task inside an isolated `fetch-worker` child process.
+// If the worker crashes, exits non-zero, times out, or emits invalid JSON, RunWorker returns an
+// error without affecting the caller process or any store state (R-17).
+func RunWorker(ctx context.Context, workerBin string, req WorkerRequest) (WorkerResponse, error) {
+	if workerBin == "" {
+		if IsExternalDriver(req.Driver) {
+			resolved, err := ResolveExternalDriver(req.Driver)
+			if err != nil {
+				return WorkerResponse{}, err
+			}
+			workerBin = resolved
+		} else if override := strings.TrimSpace(os.Getenv("TIDED_WORKER_BIN")); override != "" {
+			workerBin = override
+		} else {
+			self, err := os.Executable()
+			if err != nil {
+				return WorkerResponse{}, fmt.Errorf("resolve worker binary: %w", err)
+			}
+			workerBin = self
+		}
+	}
+	if p, err := exec.LookPath(workerBin); err == nil {
+		workerBin = p
+	}
+	if !filepath.IsAbs(workerBin) {
+		if abs, err := filepath.Abs(workerBin); err == nil {
+			workerBin = abs
+		}
+	}
+
+	tmpDir, err := os.MkdirTemp("", "tided-fetch-worker-*")
+	if err != nil {
+		return WorkerResponse{}, fmt.Errorf("worker temp dir: %w", err)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	inBytes, err := json.Marshal(req)
+	if err != nil {
+		return WorkerResponse{}, fmt.Errorf("encode worker request: %w", err)
+	}
+
+	timeout := 90 * time.Second
+	if req.Shape == "pages" {
+		timeout = 3 * time.Minute
+	}
+	if req.RenderWaitMS > 0 {
+		extra := time.Duration(req.RenderWaitMS) * time.Millisecond
+		if extra > MaxRenderWait {
+			extra = MaxRenderWait
+		}
+		timeout += extra
+	}
+	wctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(wctx, workerBin, "fetch-worker")
+	cmd.Dir = tmpDir
+	cmd.Env = sanitizedWorkerEnv(tmpDir)
+	cmd.Stdin = bytes.NewReader(inBytes)
+
+	stdoutPipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return WorkerResponse{}, fmt.Errorf("worker stdout pipe: %w", err)
+	}
+	stderr := &limitedBuffer{max: 4 << 10}
+	cmd.Stderr = stderr
+
+	if err := cmd.Start(); err != nil {
+		return WorkerResponse{}, fmt.Errorf("start fetcher process: %w", err)
+	}
+
+	maxOut := int64(req.MaxBytes)
+	if maxOut <= 0 {
+		maxOut = MaxBytes
+	}
+	if req.Shape == "pages" {
+		pages := req.MaxPages
+		if pages <= 0 {
+			pages = DefaultMaxPages
+		}
+		maxOut = maxOut * int64(pages)
+		if maxOut > 128<<20 {
+			maxOut = 128 << 20
+		}
+	} else if req.Capture == CapturePackage || len(req.Tools) > 0 {
+		maxOut = maxOut * 4
+		if maxOut > 64<<20 {
+			maxOut = 64 << 20
+		}
+	}
+	// Base64 encoding of JSON []byte expands by ~4/3 plus framing overhead.
+	readCap := (maxOut*2 + (4 << 20))
+	outBytes, readErr := io.ReadAll(io.LimitReader(stdoutPipe, readCap+1))
+	exceeded := int64(len(outBytes)) > readCap
+	if exceeded {
+		cancel()
+		_ = stdoutPipe.Close()
+	}
+	waitErr := cmd.Wait()
+
+	if exceeded {
+		return WorkerResponse{}, errors.New("fetcher process exceeded output ceiling")
+	}
+	if readErr != nil {
+		return WorkerResponse{}, fmt.Errorf("read fetcher process output: %w", readErr)
+	}
+	if waitErr != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if len(msg) > 240 {
+			msg = msg[:240]
+		}
+		if msg != "" {
+			return WorkerResponse{}, fmt.Errorf("fetcher process crashed (%v): %s", waitErr, msg)
+		}
+		return WorkerResponse{}, fmt.Errorf("fetcher process crashed: %w", waitErr)
+	}
+
+	var resp WorkerResponse
+	if err := json.Unmarshal(outBytes, &resp); err != nil {
+		return WorkerResponse{}, fmt.Errorf("fetcher process returned malformed output: %w", err)
+	}
+	if resp.Error != "" {
+		return resp, errors.New(resp.Error)
+	}
+	return resp, nil
+}

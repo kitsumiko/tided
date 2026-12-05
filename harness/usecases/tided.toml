@@ -1,0 +1,57 @@
+# tided.toml for the use-case test: each task's source as a module. `tided sync` here declares and
+# fetches them; the harness's tided arm reads through them.
+[project]
+name = "usecases"
+
+[[module]]
+name = "u01"
+source = "https://go.dev/dl/?mode=json"
+schedule = "1h"
+shape = "json"
+
+[[module]]
+name = "u02"
+source = "https://api.github.com/repos/modelcontextprotocol/go-sdk/releases/latest"
+schedule = "1h"
+shape = "json"
+
+[[module]]
+name = "u03"
+source = "https://api.github.com/repos/firecrawl/firecrawl/releases/latest"
+schedule = "1h"
+shape = "json"
+
+[[module]]
+name = "u04"
+source = "https://www.spamhaus.org/drop/drop.txt"
+schedule = "1h"
+shape = "raw"
+
+[[module]]
+name = "u05"
+source = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+schedule = "1h"
+shape = "json"
+
+[[module]]
+name = "u06"
+source = "https://export.arxiv.org/api/query?search_query=cat:cs.CR&sortBy=submittedDate&sortOrder=descending&max_results=1"
+schedule = "15m"
+shape = "feed"
+
+[[module]]
+name = "u07"
+source = "https://api.open-meteo.com/v1/forecast?latitude=40.76&longitude=-111.89&current=temperature_2m&temperature_unit=fahrenheit"
+schedule = "5m"
+shape = "json"
+
+[[module]]
+name = "u08"
+source = "https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR"
+schedule = "1h"
+shape = "json"
+
+[budget]
+bytes_per_read = "32KB"
+tokens_per_read = 8000
+tokens_per_day = 400000

@@ -1,0 +1,45 @@
+# Policy Gate Example (`tided features` + `tided gate`)
+
+Clean-room synthetic reference example pairing TIDED's deterministic JSONL feature exporter
+(`tided features`) with a `graphula/v1` formula policy graph
+([escalation.graphula.json](escalation.graphula.json)). See
+[docs/design/formula-policy-gates.md](../../docs/design/formula-policy-gates.md) and
+[DR-006](../../docs/decisions/DR-006-structural-capture-and-policy-export.md).
+
+## What this policy demonstrates
+
+`escalation.graphula.json` evaluates stored TIDED modules without hard-coded heuristics or verdicts
+inside TIDED, preserving 3-valued epistemic boundaries:
+
+| Module capture state | `decision` status | Output / reason |
+|---|---|---|
+| Rich HTML (`components_emitted >= 12`, fresh, `http_html`) | `determined` | `stay_http` |
+| Thin JS shell (`http_html`, `scripts_count >= 1`, `components_emitted < 12`) | `determined` | `escalate_render` |
+| Rendered DOM (`representation = "rendered_dom"`, fresh) | `determined` | `keep_rendered` |
+| Budget-truncated HTML (`coverage_status = "partial"`) | `determined` | `hold_partial` |
+| Stale or errored module (`stale = "true"` or `has_errors = "true"`) | `determined` | `hold_stale` |
+| Filtered parser lens (`parsers = ["text", "tables"]` → `scripts_count: null`) | `unresolved` | `missing: "scripts_count"` |
+| Non-HTML or unparsed capture (`coverage_status = "unsupported"` / `"unparsed"`) | `outside_scope` | `"non-HTML or unparsed capture"` |
+
+## Commands
+
+Export full canonical JSONL rows (zero external tools required):
+
+```sh
+tided features -project myproj
+```
+
+Project exported rows strictly to `escalation.graphula.json`'s declared inputs:
+
+```sh
+tided features -project myproj -graph examples/policy-gate/escalation.graphula.json
+```
+
+Evaluate directly through an operator-installed `graphula` binary (`$TIDED_GRAPHULA_BIN` or
+`graphula` on `PATH`; fails closed with `errored: graphula binary not installed` when absent):
+
+```sh
+tided gate -project myproj \
+  -graph examples/policy-gate/escalation.graphula.json \
+  -output decision
+```

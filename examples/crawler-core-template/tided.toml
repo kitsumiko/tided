@@ -1,0 +1,66 @@
+# TIDED Crawler Core Template
+# Copy this directory to start a modular, freshness-tracked project with selectable
+# parsers, timers, capture modes, built-in redirect tracing, external drivers, and policy gates.
+
+[project]
+name = "crawler-core-template"
+
+[budget]
+bytes_per_fetch = "8MB"
+bytes_per_read = "256KB"
+tokens_per_read = 8000
+tokens_per_day = 400000
+
+# 1. Polite HTTP freshness module (lightweight visible text, boilerplate stripped)
+[[module]]
+name = "docs-freshness"
+source = "https://docs.example.org/changelog"
+schedule = "1h"
+host_interval = "500ms"
+shape = "page"
+
+# 2. Modular structural package + basic RFC 9110 redirect follower (cookie names only)
+[[module]]
+name = "structured-package"
+source = "https://catalog.example.org/pricing"
+schedule = "30m"
+host_interval = "500ms"
+shape = "components"
+parsers = ["text", "links", "tables", "media", "controls", "frames", "scripts", "script_syntax"]
+driver = "http"
+capture = "package"
+tools = ["redirect_trace"]
+
+# 3. Headless Chrome render with bounded JS settle timer + screenshot + redirect follower
+[[module]]
+name = "rendered-app"
+source = "https://app.example.org/status"
+schedule = "15m"
+host_interval = "1s"
+shape = "components"
+parsers = ["text", "tables", "scripts"]
+driver = "chrome"
+render_wait = "2500ms"
+capture = "package"
+tools = ["redirect_trace", "screenshot"]
+
+# 4. Visual-only viewport snapshot (PNG + deterministic index manifest)
+[[module]]
+name = "visual-snapshot"
+source = "https://gallery.example.org/release"
+schedule = "6h"
+driver = "chrome"
+render_wait = "1500ms"
+capture = "screenshot"
+
+# 5. Pluggable external fetch-worker driver slot
+# Resolved fail-closed via $TIDED_DRIVER_CUSTOM or `tided-driver-custom` on PATH.
+# Example: TIDED_DRIVER_CUSTOM=./drivers/template-driver.sh tided sync -once
+[[module]]
+name = "custom-driver-slot"
+source = "https://custom.example.org/feed"
+schedule = "1h"
+shape = "components"
+driver = "custom"
+render_wait = "3000ms"
+capture = "package"

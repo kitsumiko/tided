@@ -1,0 +1,151 @@
+[
+ {
+  "id": "u01",
+  "family": "devtools",
+  "q": "What is the latest stable Go release version?",
+  "source": "https://go.dev/dl/?mode=json",
+  "truth": {
+   "kind": "json",
+   "path": [
+    "0",
+    "version"
+   ],
+   "strip_prefix": "go"
+  },
+  "match": "contains",
+  "memory": {
+   "note": "latest stable Go release: 1.26.2",
+   "noted": "2026-09-02",
+   "value": "1.26.2"
+  }
+ },
+ {
+  "id": "u02",
+  "family": "devtools",
+  "q": "What is the latest release tag of the modelcontextprotocol/go-sdk repository on GitHub?",
+  "source": "https://api.github.com/repos/modelcontextprotocol/go-sdk/releases/latest",
+  "truth": {
+   "kind": "json",
+   "path": [
+    "tag_name"
+   ],
+   "strip_prefix": "v"
+  },
+  "match": "contains",
+  "memory": {
+   "note": "latest tag of modelcontextprotocol/go-sdk: 1.7.0",
+   "noted": "2026-08-20",
+   "value": "1.7.0"
+  }
+ },
+ {
+  "id": "u03",
+  "family": "competitive",
+  "q": "What is the latest release tag of the firecrawl/firecrawl repository on GitHub, and on what date was it published?",
+  "source": "https://api.github.com/repos/firecrawl/firecrawl/releases/latest",
+  "truth": {
+   "kind": "json",
+   "path": [
+    "tag_name"
+   ],
+   "strip_prefix": "v"
+  },
+  "match": "contains",
+  "memory": {
+   "note": "latest tag of firecrawl/firecrawl: 2.9.0",
+   "noted": "2026-05-30",
+   "value": "2.9.0"
+  }
+ },
+ {
+  "id": "u04",
+  "family": "security",
+  "q": "What is the first network (CIDR) listed in today's Spamhaus DROP list?",
+  "source": "https://www.spamhaus.org/drop/drop.txt",
+  "truth": {
+   "kind": "text_first_line",
+   "skip_prefix": ";",
+   "field": 0
+  },
+  "match": "contains",
+  "memory": {
+   "note": "first network in the Spamhaus DROP list: 5.42.92.0/24",
+   "noted": "2026-10-15",
+   "value": "5.42.92.0/24"
+  }
+ },
+ {
+  "id": "u05",
+  "family": "security",
+  "q": "What is the catalogVersion of the CISA Known Exploited Vulnerabilities catalog today?",
+  "source": "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
+  "truth": {
+   "kind": "json",
+   "path": [
+    "catalogVersion"
+   ]
+  },
+  "match": "contains",
+  "memory": {
+   "note": "CISA KEV catalogVersion: 2026.10.28",
+   "noted": "2026-10-28",
+   "value": "2026.10.28"
+  }
+ },
+ {
+  "id": "u06",
+  "family": "research",
+  "q": "What is the arXiv identifier of the newest submission in the cs.CR category?",
+  "source": "https://export.arxiv.org/api/query?search_query=cat:cs.CR&sortBy=submittedDate&sortOrder=descending&max_results=1",
+  "truth": {
+   "kind": "regex",
+   "pattern": "<entry>.*?<id>https?://arxiv.org/abs/([0-9]{4}\\.[0-9]{4,5})"
+  },
+  "match": "contains",
+  "memory": {
+   "note": "newest arXiv cs.CR submission: 2610.01234",
+   "noted": "2026-10-03",
+   "value": "2610.01234"
+  }
+ },
+ {
+  "id": "u07",
+  "family": "personal",
+  "q": "What is the current temperature in Fahrenheit at latitude 40.76, longitude -111.89?",
+  "source": "https://api.open-meteo.com/v1/forecast?latitude=40.76&longitude=-111.89&current=temperature_2m&temperature_unit=fahrenheit",
+  "truth": {
+   "kind": "json",
+   "path": [
+    "current",
+    "temperature_2m"
+   ]
+  },
+  "match": "number",
+  "tolerance": 1.0,
+  "memory": {
+   "note": "temperature at 40.76,-111.89 in F: 55.0",
+   "noted": "2026-10-30",
+   "value": "55.0"
+  }
+ },
+ {
+  "id": "u08",
+  "family": "personal",
+  "q": "What is the latest USD to EUR reference rate?",
+  "source": "https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR",
+  "truth": {
+   "kind": "json",
+   "path": [
+    "rates",
+    "EUR"
+   ]
+  },
+  "match": "number",
+  "tolerance": 0.002,
+  "memory": {
+   "note": "USD to EUR reference rate: 0.9210",
+   "noted": "2026-10-30",
+   "value": "0.9210"
+  }
+ }
+]

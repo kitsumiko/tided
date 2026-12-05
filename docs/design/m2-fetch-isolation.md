@@ -1,0 +1,37 @@
+# M2 Design — Fetch Isolation, Politeness, Boilerplate Stripping, and Render Tier
+
+> Status: In progress (M2.0 complete; M2.1-a1 verified 2026-12-02 via full host `sh hack/ci.sh` / `hack/acceptance/m2.sh`: `M2: met`; open M2 follow-ups listed in §5). Governs M2 in [docs/PHASES.md](../PHASES.md), implementing `docs/DESIGN.md` §3, §5.2, §5.5, §6.1, §6.5 and requirements R-17 through R-21.
+
+## 1. Process Isolation Boundary (R-17)
+
+Network fetching and HTML/feed/JSON parsing for standard HTTP module shapes (`page`, `pages`, `raw`, `feed`, `json`, `links`) run in a dedicated child process (`tided fetch-worker`) spawned per fetch task rather than inside the keeper daemon's address space. (`shape = "news"` and `upkeep` currently run in-process and are tracked for follow-up isolation.)
+
+1. **Wire contract:** The daemon writes a single JSON `WorkerRequest` to the child's `stdin` (source URL, shape, `max_bytes`, `host_interval_ms`, `max_concurrent`, `max_pages`, `include`/`exclude` regexes, `render` flag) and reads a single JSON `WorkerResponse` (`files[]`, `final_url`, `content_type`, `raw_bytes`, `error`) from `stdout`.
+2. **Environment isolation:** The child receives a stripped environment containing only minimal runtime variables (`PATH`, `TMPDIR`, `TEMP`, `TMP`, `SYSTEMROOT`, `WINDIR`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, proxy settings, and `TIDED_BROWSER`). `$TIDED_HOME`, `$HOME`, and other modules' store paths are explicitly withheld.
+3. **Working directory isolation:** Each worker executes inside a fresh empty temporary directory removed immediately on exit.
+4. **Crash and flood containment:** If a hostile or malformed page panics, kills, stalls, or floods stdout/stderr, only the worker terminates (oversized stdout cancels the child context before `Wait` to avoid pipe deadlocks; `stderr` is capped at 4 KiB). The daemon remains alive, leaves existing stored versions untouched, and records the failure in `state.json` via `store.RecordAttempt`.
+
+## 2. Politeness, Per-Host Limits, and Multi-Page `pages` Shape (R-18, R-19)
+
+- **Identity:** Every HTTP request sends `User-Agent: TIDED/0.1 (+https://tided.io/bot)` naming TIDED and its operator/opt-out URL (§5.5).
+- **`robots.txt`:** Fetched and cached per origin before any page request; `Disallow` rules are strictly enforced and `Crawl-delay` updates the effective per-origin interval on refresh (failing closed above `MaxCrawlDelay`).
+- **Per-host pacing and concurrency:** Within a worker, each origin enforces both a configurable minimum inter-request interval (`host_interval` in `tided.toml`, default `250ms`, reserved atomically before sleeping) and a per-origin concurrency semaphore (`max_concurrent` in `tided.toml`, default `1`). Cross-module pacing across distinct modules targeting the same origin in one pass is a tracked supervisor follow-up.
+- **`shape = "pages"`:** Crawls HTML links starting at `source` within the same origin and resolved seed path prefix up to `max_pages` (default `100`), applying `include` and `exclude` path regular expressions both before queuing and after same-origin redirects, honouring `robots.txt` and per-origin rate limits on every hop, propagating context cancellation rather than storing partial crawls, and storing each fetched page as a deterministic path under the module's version index.
+
+## 3. Boilerplate-Stripped Change Detection (R-21)
+
+For HTML modules (`page` and `pages`), `HTMLToText` parses HTML5 with `golang.org/x/net/html.Parse` and drops HTML comments (`<!-- ... -->`), `<script>`, `<style>`, `<noscript>`, `<svg>`, `<head>`, `<nav>`, `<footer>`, `<aside>`, and `<template>` subtrees before normalizing whitespace and computing the content-addressed SHA-256 hash. Changes restricted to script nonces, comments, navigation bars, or footer timestamps hash identically to the previous version, store no new version directory, and leave `changed_since` unchanged while advancing `fresh_as_of`.
+
+## 4. Optional Headless Browser Render Tier (R-20, §5.2)
+
+Modules may opt into JavaScript rendering with `render = true` in `tided.toml` (or `-render` on `tided add`):
+- Browser discovery checks `TIDED_BROWSER` first (`none`/`disabled`/`off` explicitly forces missing-browser failure for deterministic testing), then standard executable Chrome/Chromium locations on macOS, Linux, and Windows.
+- When `render = true` and no executable browser is found, TIDED fails closed with `errored: no browser` and never silently downgrades to plain HTTP.
+- When a browser is found, `robots.txt` and per-origin rate limits are checked first, and the browser executes headless (`--headless --disable-gpu --user-data-dir=<temp> --user-agent=... --dump-dom --virtual-time-budget=5000`) inside the isolated `fetch-worker` subprocess with bounded output (`bytes_per_fetch`), capped stderr, and context timeout, preserving `CGO_ENABLED=0` across all three DR-002 build targets.
+- Known `--dump-dom` boundary: `robots.txt` is checked on the initial URL before launch, and non-2xx error pages cannot be distinguished from HTTP 200 without full DevTools protocol integration.
+
+## 5. Open M2 Follow-Ups
+
+- Isolating `shape = "news"` and `upkeep` HTTP fetches behind `fetch-worker` (and aligning their `User-Agent` to `TIDED/0.1 (+https://tided.io/bot)`).
+- `R-38` env-var auth header/query injection (`[module.auth]`) and a corporate-root TLS trust verification fixture (`docs/DESIGN.md` §5.3).
+- Cross-module per-origin pacing across distinct modules targeting the same origin in one pass.

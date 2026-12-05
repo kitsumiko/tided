@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="244" viewBox="0 0 860 244" fill="none">
+  <defs>
+    <linearGradient id="leftBar" x1="0" y1="0" x2="0" y2="244" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f28a4a"/>
+      <stop offset="50%" stop-color="#c084c8"/>
+      <stop offset="100%" stop-color="#a46aa8"/>
+    </linearGradient>
+    <clipPath id="featureClip">
+      <rect width="860" height="244" rx="14"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#featureClip)">
+    <rect width="860" height="244" fill="#1f1623"/>
+    <rect x="0" y="0" width="4" height="244" fill="url(#leftBar)"/>
+
+    <text x="28" y="34" fill="#f28a4a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.4">OPEN KEEPER SUBSTRATE  ·  DR-001 · DR-002</text>
+
+    <rect x="711" y="16" width="121" height="26" rx="13" fill="#241226" stroke="#4f2c56"/>
+    <text x="771" y="33" text-anchor="middle" fill="#f28a4a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">READ DESIGN ↗</text>
+
+    <text x="28" y="66" fill="#efe9f2" font-family="Georgia, 'Times New Roman', serif" font-size="20.5" font-weight="700">Current before the question. Bounded at every read.</text>
+    <text x="28" y="92" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">Isolated fetch-worker subprocesses keep only what changed on disk with full provenance.</text>
+    <text x="28" y="110" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="500">Complete locally for any developer or open-source project: clean-room, static, local.</text>
+
+    <g transform="translate(28, 128)">
+      <rect width="192" height="94" rx="10" fill="#241226" stroke="#36253c"/>
+      <rect x="1" y="1" width="190" height="3" rx="1.5" fill="#f28a4a"/>
+      <text x="14" y="25" fill="#f28a4a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600">01  PROVENANCE</text>
+      <text x="14" y="47" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">Every read envelope</text>
+      <text x="14" y="63" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">carries sha256, source,</text>
+      <text x="14" y="79" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">and fresh_as_of stamps.</text>
+    </g>
+    <g transform="translate(232, 128)">
+      <rect width="192" height="94" rx="10" fill="#241226" stroke="#36253c"/>
+      <rect x="1" y="1" width="190" height="3" rx="1.5" fill="#e0b24a"/>
+      <text x="14" y="25" fill="#e0b24a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600">02  ISOLATION</text>
+      <text x="14" y="47" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">HTTP and headless Chrome</text>
+      <text x="14" y="63" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">run inside isolated JSON</text>
+      <text x="14" y="79" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">fetch-worker processes.</text>
+    </g>
+    <g transform="translate(436, 128)">
+      <rect width="192" height="94" rx="10" fill="#241226" stroke="#36253c"/>
+      <rect x="1" y="1" width="190" height="3" rx="1.5" fill="#c084c8"/>
+      <text x="14" y="25" fill="#c084c8" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600">03  HARD BUDGETS</text>
+      <text x="14" y="47" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">Reads and grep enforce</text>
+      <text x="14" y="63" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">per-day token caps with</text>
+      <text x="14" y="79" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">clean refusal envelopes.</text>
+    </g>
+    <g transform="translate(640, 128)">
+      <rect width="192" height="94" rx="10" fill="#241226" stroke="#36253c"/>
+      <rect x="1" y="1" width="190" height="3" rx="1.5" fill="#7fcf8e"/>
+      <text x="14" y="25" fill="#7fcf8e" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600">04  SINGLE BINARY</text>
+      <text x="14" y="47" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">CGO_ENABLED=0 static Go</text>
+      <text x="14" y="63" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">for macOS, Linux, and</text>
+      <text x="14" y="79" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">Windows with zero cgo.</text>
+    </g>
+  </g>
+  <rect x="0.5" y="0.5" width="859" height="243" rx="14" stroke="#36253c"/>
+</svg>

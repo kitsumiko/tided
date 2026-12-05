@@ -1,0 +1,15 @@
+.DS_Store
+.env
+.env.*
+node_modules/
+dist/
+build/bin/
+build/install/
+*.log
+.claude/
+harness/.venv/
+harness/results/
+harness/work/
+__pycache__/
+/tided
+/dist/

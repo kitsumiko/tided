@@ -1,0 +1,15 @@
+# TIDED's own manifest: the repository as a folder module, so `tided mcp` run anywhere in this
+# checkout serves the checkout, and the reference harness can read it through TIDED (M1.3-a2).
+[project]
+name = "tided"
+
+[[module]]
+name = "repo"
+source = "."
+shape = "folder"
+schedule = "10s"
+
+[budget]
+bytes_per_read = "64KB"
+tokens_per_read = 16000
+tokens_per_day = 400000
