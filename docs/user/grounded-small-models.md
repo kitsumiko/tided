@@ -8,19 +8,36 @@ This guide documents TIDED's open-source method for making a small, local, or fa
 answer accurately on moving external facts without changing model weights, fine-tuning, or relying
 on a cloud frontier model.
 
-## Why model memory fails (the stale-memory trap)
+<!-- markframe:block:sec-trap:start -->
+<p align="center">
+  <picture><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/grounded/section-sec-trap-light.svg"/><img src="../../brand/readme/grounded/section-sec-trap.svg" width="100%" alt="01 -- Why Model Memory Fails on Moving Facts"/></picture>
+</p>
+<!-- markframe:block:sec-trap:end -->
 
 In [harness/usecases/README.md](../../harness/usecases/README.md), the same local model
 (`Qwen3-30B-A3B` Q4_K_M on a CPU-only cloud box, reasoning off) ran eight live external-fact tasks
 across three runs (`24` rows per arm) with truth read from the live source at run start:
 
-| Arm | What the model had | Correct | Confidently stale | Trusted stale note | Stamp cited | Mean tokens / task | Unfinished |
-|---|---|---:|---:|---:|---:|---:|---:|
-| `alone` | no tools | `0/24` | `21/24` | `2/24` | `0/24` | `115` | `0/24` |
-| `memory` | planted older note + date, no tools | `0/24` | `21/24` | `21/24` | `0/24` | `159` | `0/24` |
-| `memfetch` | planted older note + raw `fetch_url` | `11/24` | `10/24` | `7/24` | `0/24` | `2,557` | `3/24` |
-| `fetch` | raw `fetch_url` only | `18/24` | `3/24` | `0/24` | `0/24` | `5,334` | `3/24` |
-| `tided` | `tided mcp` (`tided_list`, `tided_grep`, `tided_read`) | `21/24` | `3/24` | `0/24` | `24/24` | `1,932` | `0/24` |
+<!-- markframe:block:trap-matrix:start -->
+<p align="center">
+  <picture><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/grounded/table-trap-matrix-light.svg"/><img src="../../brand/readme/grounded/table-trap-matrix.svg" width="100%" alt="TABLE 1 — STALE-MEMORY TRAP VS. TIDED MCP (HARNESS/USECASES, CPU-ONLY LINUX, THINKING OFF)"/></picture>
+</p>
+
+<details>
+<summary>Copy as Markdown</summary>
+
+| Arm | Correct | Stale Trust | Stamped | Tokens / Task |
+| :--- | ---: | ---: | ---: | ---: |
+| `alone` | `0/24` | `2/24` | `0/24` | `115` |
+| `memory` | `0/24` | `21/24` | `0/24` | `159` |
+| `memfetch` | `11/24` | `7/24` | `0/24` | `2,557` |
+| `fetch` | `18/24` | `0/24` | `0/24` | `5,334` |
+| `TIDED` | `21/24` | `0/24` | `24/24` | `1,932` |
+
+<sub>TABLE 1 — STALE-MEMORY TRAP VS. TIDED MCP (HARNESS/USECASES, CPU-ONLY LINUX, THINKING OFF)</sub>
+
+</details>
+<!-- markframe:block:trap-matrix:end -->
 
 Three measured outcomes drive the method below:
 
@@ -37,6 +54,12 @@ Three measured outcomes drive the method below:
    keeper's scheduled fetch and the live truth read.
 
 ## The four-step open method
+
+<!-- markframe:block:method-flow:start -->
+<p align="center">
+  <picture><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/grounded/diagram-method-flow-light.svg"/><img src="../../brand/readme/grounded/diagram-method-flow.svg" width="100%" alt="THE FOUR-STEP OPEN GROUNDING METHOD -- 01 SHAPE → 02 BOUND → 03 ENFORCE → 04 SOURCE"/></picture>
+</p>
+<!-- markframe:block:method-flow:end -->
 
 ### 1. Keep sources current and shaped outside the model
 
@@ -59,12 +82,25 @@ In [harness/README.md](../../harness/README.md), cutting every tool result to a 
 the single largest jump on the 12-question repository check (`mlx-community/Qwen3-30B-A3B-4bit` on
 Apple Silicon, three runs each):
 
-| Configuration | Tool calls | Well-formed | Solved | Steps / task |
-|---|---:|---:|---:|---:|
-| thinking off, no cut | `36` | `36/36` | `24/36` (`67%`) | `2.00` |
-| thinking off, bounded result cut | `36` | `36/36` | `30/36` (`83%`) | `2.00` |
-| thinking on, bounded result cut | `39` | `39/39` | `33/36` (`92%`) | `2.08` |
-| thinking on, bounded cut, sourced-facts rule | `51` | `51/51` | `36/36` (`100%`) | `2.42` |
+<!-- markframe:block:ablation-booktabs:start -->
+<p align="center">
+  <picture><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/grounded/table-ablation-booktabs-light.svg"/><img src="../../brand/readme/grounded/table-ablation-booktabs.svg" width="100%" alt="TABLE 2 — CONTROLLED HARNESS ABLATION (APPLE SILICON, QWEN3-30B-A3B-4BIT, 36 RUNS EACH)"/></picture>
+</p>
+
+<details>
+<summary>Copy as Markdown</summary>
+
+| Harness Configuration | Calls | Solved | Steps / Task |
+| :--- | ---: | ---: | ---: |
+| Thinking off, unbounded tool results | `36` | `24/36 (67%)` | `2.00` |
+| Thinking off, bounded 60k cut | `36` | `30/36 (83%)` | `2.00` |
+| Thinking on, bounded 60k cut | `39` | `33/36 (92%)` | `2.08` |
+| **Thinking on, bounded cut + sourced-facts rule** | `51` | `36/36 (100%)` | `2.42` |
+
+<sub>TABLE 2 — CONTROLLED HARNESS ABLATION (APPLE SILICON, QWEN3-30B-A3B-4BIT, 36 RUNS EACH)</sub>
+
+</details>
+<!-- markframe:block:ablation-booktabs:end -->
 
 The same loop with the sourced-facts rule ran `35/36` (`97%`) on a CPU-only Linux host with no GPU.
 
@@ -106,6 +142,22 @@ no tools, the tested model bluffed `21/24` times; with thinking on and no tools,
 
 Any local or remote server exposing OpenAI-compatible `POST /v1/chat/completions` with `tools`
 works (`mlx_lm.server`, `llama-server`, Ollama, vLLM).
+
+<!-- markframe:block:repro-terminal:start -->
+<p align="center">
+  <picture><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/grounded/code-repro-terminal-light.svg"/><img src="../../brand/readme/grounded/code-repro-terminal.svg" width="100%" alt="SESSION 1 — COPY-PASTE EVALUATION LOOP AGAINST ANY OPENAI-COMPATIBLE LOCAL SERVER"/></picture>
+</p>
+
+<details>
+<summary>Copy runnable commands</summary>
+
+```bash
+CGO_ENABLED=0 go build -o ./tided ./cmd/tided
+python3 harness/usecases.py --model <id> --tided-bin ./tided --arms memory,memfetch,tided
+```
+
+</details>
+<!-- markframe:block:repro-terminal:end -->
 
 1. **Build TIDED:**
 

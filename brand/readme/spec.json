@@ -1,25 +1,8 @@
 {
-  "palette": "spectral-navy",
-  "palette_overrides": {
-    "bg": "#140e17",
-    "card": "#1f1623",
-    "subcard": "#241226",
-    "chip": "#2b1630",
-    "border": "#36253c",
-    "border_light": "#4f2c56",
-    "fg": "#efe9f2",
-    "muted": "#c3bbc9",
-    "dim": "#a79fae",
-    "cyan": "#f28a4a",
-    "blue": "#c084c8",
-    "violet": "#a46aa8",
-    "teal": "#7fcf8e",
-    "amber": "#e0b24a",
-    "coral": "#e86f5c"
-  },
+  "extends": "./theme.json",
   "hero": {
     "wordmark": "TIDED",
-    "eyebrow": "OPEN-CORE KNOWLEDGE ENGINE  \u00b7  LOCAL DAEMON & MCP",
+    "eyebrow": "OPEN-CORE KNOWLEDGE ENGINE  ·  LOCAL DAEMON & MCP",
     "mark": {
       "svg_file": "../hammerhead-animated.svg",
       "preserve_colors": true,
@@ -36,14 +19,14 @@
       "Declare sites, docs, feeds, and folders in tided.toml. A single",
       "static Go daemon fetches changes and serves bounded MCP reads."
     ],
-    "alt": "TIDED \u2014 Your sources, kept current. Served bounded.",
+    "alt": "TIDED — Your sources, kept current. Served bounded.",
     "chips": [
       {
         "label": "Single Go Binary",
         "accent": "cyan"
       },
       {
-        "label": "Isolated Fetchers",
+        "label": "Modular Core",
         "accent": "blue"
       },
       {
@@ -66,7 +49,7 @@
         "title": "MCP",
         "sub": "bounded"
       },
-      "status": "sha256: verified  \u00b7  budget: enforced",
+      "status": "sha256: verified  ·  budget: enforced",
       "status_accent": "teal",
       "status_pulse": true
     }
@@ -78,14 +61,14 @@
       "accent": "cyan"
     },
     {
-      "label": "Status",
-      "url": "#status",
-      "accent": "teal"
+      "label": "Extending",
+      "url": "./docs/user/extending.md",
+      "accent": "blue"
     },
     {
-      "label": "Design",
-      "url": "./docs/DESIGN.md",
-      "accent": "blue"
+      "label": "Small Models",
+      "url": "./docs/user/grounded-small-models.md",
+      "accent": "teal"
     },
     {
       "label": "Phases",
@@ -99,8 +82,8 @@
     }
   ],
   "feature": {
-    "eyebrow": "OPEN KEEPER SUBSTRATE  \u00b7  DR-001 \u00b7 DR-002",
-    "cta": "READ DESIGN \u2197",
+    "eyebrow": "OPEN KEEPER SUBSTRATE  ·  DR-001 · DR-003 · DR-006",
+    "cta": "READ DESIGN ↗",
     "url": "./docs/DESIGN.md",
     "title": "Current before the question. Bounded at every read.",
     "lead": "Isolated fetch-worker subprocesses keep only what changed on disk with full provenance.",
@@ -116,12 +99,12 @@
         ]
       },
       {
-        "label": "02  ISOLATION",
+        "label": "02  MODULAR CORE",
         "accent": "amber",
         "lines": [
-          "HTTP and headless Chrome",
-          "run inside isolated JSON",
-          "fetch-worker processes."
+          "Pluggable JSON drivers,",
+          "HTML5 parser lenses, and",
+          "opt-in redirect traces."
         ]
       },
       {
@@ -134,12 +117,12 @@
         ]
       },
       {
-        "label": "04  SINGLE BINARY",
+        "label": "04  POLICY & MCP",
         "accent": "teal",
         "lines": [
-          "CGO_ENABLED=0 static Go",
-          "for macOS, Linux, and",
-          "Windows with zero cgo."
+          "Bounded MCP reads plus",
+          "null-honest JSONL policy",
+          "gates outside weights."
         ]
       }
     ]
@@ -155,45 +138,163 @@
         "Offline folder demo, HTTP & pages modules,",
         "and MCP setup for local coding agents."
       ],
-      "footer": "DOCS  \u00b7  quickstart \u00b7 concepts \u00b7 limits"
+      "footer": "DOCS  ·  quickstart · concepts · limits"
     },
     {
-      "slug": "drivers",
-      "eyebrow": "DRIVER CONTRACT",
-      "title": "Pluggable Drivers",
-      "url": "./docs/design/pluggable-drivers.md",
+      "slug": "template",
+      "eyebrow": "EXTEND THE CORE",
+      "title": "Crawler Core Template",
+      "url": "./examples/crawler-core-template/README.md",
       "accent": "blue",
       "lines": [
-        "Versioned stdin/stdout JSON protocol for",
-        "HTTP, Chrome, and external browser drivers."
+        "Starter tided.toml, external driver stub,",
+        "agent skill template, and redirect follower."
       ],
-      "footer": "SPEC  \u00b7  tided fetch-worker boundary"
+      "footer": "TEMPLATE  ·  drivers · skills · modes · timers"
+    },
+    {
+      "slug": "grounding",
+      "eyebrow": "LOCAL MODELS",
+      "title": "Grounding Small Models",
+      "url": "./docs/user/grounded-small-models.md",
+      "accent": "amber",
+      "lines": [
+        "Open four-step method & stale-memory proof",
+        "showing why bounded reads beat model memory."
+      ],
+      "footer": "METHOD  ·  0/24 stale → 21/24 stamped"
     },
     {
       "slug": "phases",
       "eyebrow": "DELIVERY LEDGER",
-      "title": "Phases & Gates",
+      "title": "Phases & Local Gate",
       "url": "./docs/PHASES.md",
       "accent": "teal",
       "lines": [
         "Authoritative YAML phase ledger paired with",
         "executable gates under hack/acceptance/."
       ],
-      "footer": "GATE  \u00b7  sh hack/ci.sh (local proof)"
-    },
-    {
-      "slug": "harness",
-      "eyebrow": "LOCAL MODELS",
-      "title": "Reference Harness",
-      "url": "./harness/README.md",
-      "accent": "amber",
-      "lines": [
-        "Read-only and build loops demonstrating why",
-        "bounded reads matter on small local models."
-      ],
-      "footer": "BENCH  \u00b7  grounded vs. ungrounded rows"
+      "footer": "GATE  ·  sh hack/ci.sh (M0–M2.7 green)"
     }
   ],
+  "blocks": {
+    "arch-layers": {
+      "type": "diagram",
+      "variant": "layers",
+      "title": "TIDED · OPEN-CORE ARCHITECTURE",
+      "caption": "FIG 1 — THREE ISOLATED LAYERS FROM DECLARATIVE MANIFEST TO BOUNDED AGENT READS",
+      "layers": [
+        {
+          "label": "DECLARATION",
+          "sub": "Checked into repo",
+          "accent": "cyan",
+          "items": ["tided.toml", "schedules", "[budget]", "parsers & tools"],
+          "tag": "CONFIG"
+        },
+        {
+          "label": "ISOLATED KEEPER",
+          "sub": "Stripped-env worker",
+          "accent": "blue",
+          "items": ["fetch-worker", "HTML5 pagecomp", "redirect_trace", "sha256 store"],
+          "tag": "SANDBOX"
+        },
+        {
+          "label": "READ & POLICY",
+          "sub": "Zero crawl perms",
+          "accent": "teal",
+          "items": ["MCP stdio", "fresh_as_of", "JSONL features", "3-valued gate"],
+          "tag": "BOUNDED"
+        }
+      ]
+    },
+    "open-boundary": {
+      "type": "callout",
+      "variant": "monograph",
+      "kind": "note",
+      "title": "Complete local open-source substrate — zero capability gates (DR-003)",
+      "lines": "Every feature compiled into this repository runs locally with zero accounts, keys, or per-page metering. Budgets enforce user-configured safety ceilings, never billing.",
+      "cta": "READ DR-003 ↗",
+      "url": "./docs/decisions/DR-003-open-source-scope-and-contracts.md"
+    },
+    "memory-proof": {
+      "type": "table",
+      "variant": "matrix",
+      "caption": "TABLE 1 — LIVE EXTERNAL FACTS (QWEN3-30B-A3B CPU, 24 ROWS/ARM) · BOUNDED READS BEAT STALE MEMORY",
+      "copy_fallback": true,
+      "groups": [
+        { "label": "OUTCOME & COST", "start": 2, "end": 4 }
+      ],
+      "columns": [
+        { "label": "Arm", "style": "mono" },
+        { "label": "What the model had", "style": "sans" },
+        { "label": "Correct", "align": "right", "style": "mono" },
+        { "label": "Stale Trust", "align": "right", "style": "mono" },
+        { "label": "Tokens / Task", "align": "right", "style": "mono" }
+      ],
+      "rows": [
+        [
+          "alone",
+          "No tools (weights only)",
+          { "text": "0/24", "accent": "coral", "bar": 0.0, "bar_accent": "coral" },
+          "2/24",
+          { "text": "115", "bar": 0.04, "bar_accent": "dim" }
+        ],
+        [
+          "memory",
+          "Dated stale note in context",
+          { "text": "0/24", "accent": "coral", "bar": 0.0, "bar_accent": "coral" },
+          { "text": "21/24", "accent": "coral" },
+          { "text": "159", "bar": 0.05, "bar_accent": "dim" }
+        ],
+        [
+          "memfetch",
+          "Stale note + raw fetch_url",
+          { "text": "11/24", "accent": "amber", "bar": 0.46, "bar_accent": "amber" },
+          { "text": "7/24", "accent": "amber" },
+          { "text": "2,557", "bar": 0.48, "bar_accent": "amber" }
+        ],
+        [
+          "fetch",
+          "Raw fetch_url (3 overflowed)",
+          { "text": "18/24", "accent": "blue", "bar": 0.75, "bar_accent": "blue" },
+          "0/24",
+          { "text": "5,334", "accent": "coral", "bar": 1.0, "bar_accent": "coral" }
+        ],
+        {
+          "highlight": true,
+          "cells": [
+            "TIDED",
+            "Bounded MCP + fresh_as_of (24/24)",
+            { "text": "21/24", "accent": "teal", "bar": 0.88, "bar_accent": "teal" },
+            { "text": "0/24", "accent": "teal" },
+            { "text": "1,932", "accent": "teal", "bar": 0.36, "bar_accent": "teal" }
+          ]
+        }
+      ]
+    },
+    "grounding-tip": {
+      "type": "callout",
+      "variant": "rule",
+      "kind": "tip",
+      "title": "Reproduce the stale-memory trap vs. TIDED on your own local model",
+      "lines": "Works against any OpenAI-compatible chat endpoint (mlx_lm.server, llama-server, Ollama, vLLM) with zero third-party Python dependencies.",
+      "cta": "OPEN METHOD ↗",
+      "url": "./docs/user/grounded-small-models.md"
+    },
+    "status-kpis": {
+      "type": "stats",
+      "variant": "monograph",
+      "eyebrow": "VERIFIED LOCAL GATE",
+      "meta": "SH HACK/CI.SH · GO 1.27",
+      "caption": "METRICS 1 — HOST VERIFICATION SNAPSHOT ACROSS ALL 12 GO PACKAGES AND ACCEPTANCE GATES",
+      "items": [
+        { "label": "Phases Met", "value": "M0–M2.7", "delta": "GREEN", "detail": "Acceptance scripts pass", "accent": "teal" },
+        { "label": "Race Tests", "value": "12 / 12", "delta": "-race", "detail": "All Go packages pass", "accent": "cyan" },
+        { "label": "Static Targets", "value": "3 OS", "delta": "cgo=0", "detail": "macOS · Linux · Win", "accent": "blue" },
+        { "label": "Token Spread", "value": "< 2 : 1", "delta": "vs 45:1", "detail": "Bounded MCP vs raw", "accent": "amber" }
+      ]
+    }
+  },
   "attribution": false,
   "divider": true
 }

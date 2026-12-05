@@ -1,0 +1,38 @@
+{
+  "palette": "spectral-navy",
+  "palette_overrides": {
+    "bg": "#140e17",
+    "card": "#1f1623",
+    "subcard": "#241226",
+    "chip": "#2b1630",
+    "border": "#36253c",
+    "border_light": "#4f2c56",
+    "fg": "#efe9f2",
+    "muted": "#c3bbc9",
+    "dim": "#a79fae",
+    "cyan": "#f28a4a",
+    "blue": "#c084c8",
+    "violet": "#a46aa8",
+    "teal": "#7fcf8e",
+    "amber": "#e0b24a",
+    "coral": "#e86f5c"
+  },
+  "light_palette": "warm-paper",
+  "light_palette_overrides": {
+    "bg": "#ffffff",
+    "card": "#f6f5f8",
+    "subcard": "#f0f1f4",
+    "chip": "#efeaf2",
+    "border": "#e3e4e8",
+    "border_light": "#c4c6cc",
+    "fg": "#1b1523",
+    "muted": "#514b59",
+    "dim": "#6a6572",
+    "cyan": "#d9480f",
+    "blue": "#4a2150",
+    "violet": "#6c3474",
+    "teal": "#2f6b3a",
+    "amber": "#a16b00",
+    "coral": "#b93c0a"
+  }
+}

@@ -1,0 +1,151 @@
+{
+  "extends": "../theme.json",
+  "blocks": {
+    "sec-trap": {
+      "type": "section",
+      "variant": "monograph",
+      "index": "01",
+      "eyebrow": "EMPIRICAL CONTROL",
+      "title": "Why Model Memory Fails on Moving Facts",
+      "meta": "QWEN3-30B-A3B · 24 ROWS / ARM",
+      "accent": "cyan"
+    },
+    "trap-matrix": {
+      "type": "table",
+      "variant": "matrix",
+      "caption": "TABLE 1 — STALE-MEMORY TRAP VS. TIDED MCP (HARNESS/USECASES, CPU-ONLY LINUX, THINKING OFF)",
+      "copy_fallback": true,
+      "groups": [
+        { "label": "ACCURACY & HALLUCINATION", "start": 1, "end": 3 },
+        { "label": "COST", "start": 4, "end": 4 }
+      ],
+      "columns": [
+        { "label": "Arm", "style": "mono" },
+        { "label": "Correct", "align": "right", "style": "mono" },
+        { "label": "Stale Trust", "align": "right", "style": "mono" },
+        { "label": "Stamped", "align": "right", "style": "mono" },
+        { "label": "Tokens / Task", "align": "right", "style": "mono" }
+      ],
+      "rows": [
+        [
+          "alone",
+          { "text": "0/24", "accent": "coral", "bar": 0.0, "bar_accent": "coral" },
+          "2/24",
+          "0/24",
+          { "text": "115", "bar": 0.04, "bar_accent": "dim" }
+        ],
+        [
+          "memory",
+          { "text": "0/24", "accent": "coral", "bar": 0.0, "bar_accent": "coral" },
+          { "text": "21/24", "accent": "coral" },
+          "0/24",
+          { "text": "159", "bar": 0.05, "bar_accent": "dim" }
+        ],
+        [
+          "memfetch",
+          { "text": "11/24", "accent": "amber", "bar": 0.46, "bar_accent": "amber" },
+          { "text": "7/24", "accent": "amber" },
+          "0/24",
+          { "text": "2,557", "bar": 0.48, "bar_accent": "amber" }
+        ],
+        [
+          "fetch",
+          { "text": "18/24", "accent": "blue", "bar": 0.75, "bar_accent": "blue" },
+          "0/24",
+          "0/24",
+          { "text": "5,334", "accent": "coral", "bar": 1.0, "bar_accent": "coral" }
+        ],
+        {
+          "highlight": true,
+          "cells": [
+            "TIDED",
+            { "text": "21/24", "accent": "teal", "bar": 0.88, "bar_accent": "teal" },
+            { "text": "0/24", "accent": "teal" },
+            { "text": "24/24", "accent": "teal" },
+            { "text": "1,932", "accent": "teal", "bar": 0.36, "bar_accent": "teal" }
+          ]
+        }
+      ]
+    },
+    "method-flow": {
+      "type": "diagram",
+      "variant": "schematic",
+      "title": "THE FOUR-STEP OPEN GROUNDING METHOD",
+      "caption": "FIG 1 — RELIABLE SMALL-MODEL ANSWERS WITHOUT WEIGHT EDITS OR FINE-TUNING",
+      "nodes": [
+        {
+          "title": "01 SHAPE",
+          "sub1": "tided.toml",
+          "sub2": "strip noise",
+          "accent": "cyan",
+          "arrow_label": "STORE"
+        },
+        {
+          "title": "02 BOUND",
+          "sub1": "[budget]",
+          "sub2": "MCP slices",
+          "accent": "blue",
+          "arrow_label": "ENVELOPE"
+        },
+        {
+          "title": "03 ENFORCE",
+          "sub1": "fresh_as_of",
+          "sub2": "policy gate",
+          "accent": "violet",
+          "highlight": true,
+          "arrow_label": "GROUND"
+        },
+        {
+          "title": "04 SOURCE",
+          "sub1": "--rule",
+          "sub2": "read -> cite",
+          "accent": "teal"
+        }
+      ],
+      "status": "result: 67% -> 100% solved on local 4-bit Qwen · 0 weight edits",
+      "status_accent": "teal"
+    },
+    "ablation-booktabs": {
+      "type": "table",
+      "variant": "booktabs",
+      "caption": "TABLE 2 — CONTROLLED HARNESS ABLATION (APPLE SILICON, QWEN3-30B-A3B-4BIT, 36 RUNS EACH)",
+      "copy_fallback": true,
+      "columns": [
+        { "label": "Harness Configuration", "style": "sans" },
+        { "label": "Calls", "align": "right", "style": "mono" },
+        { "label": "Solved", "align": "right", "style": "mono" },
+        { "label": "Steps / Task", "align": "right", "style": "mono" }
+      ],
+      "rows": [
+        ["Thinking off, unbounded tool results", "36", "24/36 (67%)", "2.00"],
+        ["Thinking off, bounded 60k cut", "36", "30/36 (83%)", "2.00"],
+        ["Thinking on, bounded 60k cut", "39", "33/36 (92%)", "2.08"],
+        {
+          "highlight": true,
+          "cells": [
+            "Thinking on, bounded cut + sourced-facts rule",
+            "51",
+            { "text": "36/36 (100%)", "accent": "teal" },
+            "2.42"
+          ]
+        }
+      ]
+    },
+    "repro-terminal": {
+      "type": "code",
+      "variant": "terminal",
+      "title": "sh · reproduce stale-memory trap vs. TIDED locally",
+      "status": "STDLIB ONLY · ZERO DEPS",
+      "status_accent": "teal",
+      "caption": "SESSION 1 — COPY-PASTE EVALUATION LOOP AGAINST ANY OPENAI-COMPATIBLE LOCAL SERVER",
+      "copy_fallback": true,
+      "entries": [
+        { "kind": "cmd", "text": "CGO_ENABLED=0 go build -o ./tided ./cmd/tided", "note": "static binary" },
+        { "kind": "sep" },
+        { "kind": "cmd", "text": "python3 harness/usecases.py --model <id> --tided-bin ./tided --arms memory,memfetch,tided" },
+        { "kind": "out", "marker": "✓", "accent": "teal", "text": "writes full per-turn traces to harness/results/usecases.jsonl" }
+      ]
+    }
+  },
+  "attribution": false
+}

@@ -1,28 +1,28 @@
 <!-- markframe:start -->
 <p align="center">
-  <img src="./brand/readme/hero.svg" width="100%" alt="TIDED — Your sources, kept current. Served bounded."/>
+  <picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/hero-light.svg"/><img src="./brand/readme/hero.svg" width="100%" alt="TIDED — Your sources, kept current. Served bounded."/></picture>
 </p>
 
 <p align="center">
-  <a href="#build-and-quick-start"><img src="./brand/readme/nav-quick-start.svg" alt="Quick Start"/></a>&nbsp;
-  <a href="#status"><img src="./brand/readme/nav-status.svg" alt="Status"/></a>&nbsp;
-  <a href="./docs/DESIGN.md"><img src="./brand/readme/nav-design.svg" alt="Design"/></a>&nbsp;
-  <a href="./docs/PHASES.md"><img src="./brand/readme/nav-phases.svg" alt="Phases"/></a>&nbsp;
-  <a href="https://tided.io"><img src="./brand/readme/nav-tided-io.svg" alt="tided.io"/></a>
+  <a href="#build-and-quick-start"><picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-quick-start-light.svg"/><img src="./brand/readme/nav-quick-start.svg" alt="Quick Start"/></picture></a>&nbsp;
+  <a href="./docs/user/extending.md"><picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-extending-light.svg"/><img src="./brand/readme/nav-extending.svg" alt="Extending"/></picture></a>&nbsp;
+  <a href="./docs/user/grounded-small-models.md"><picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-small-models-light.svg"/><img src="./brand/readme/nav-small-models.svg" alt="Small Models"/></picture></a>&nbsp;
+  <a href="./docs/PHASES.md"><picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-phases-light.svg"/><img src="./brand/readme/nav-phases.svg" alt="Phases"/></picture></a>&nbsp;
+  <a href="https://tided.io"><picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-tided-io-light.svg"/><img src="./brand/readme/nav-tided-io.svg" alt="tided.io"/></picture></a>
 </p>
 
 <p align="center">
   <a href="./docs/DESIGN.md">
-    <img src="./brand/readme/feature.svg" width="100%" alt="Current before the question. Bounded at every read."/>
+    <picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/feature-light.svg"/><img src="./brand/readme/feature.svg" width="100%" alt="Current before the question. Bounded at every read."/></picture>
   </a>
 </p>
 
 <p align="center">
-  <a href="./docs/user/README.md"><img src="./brand/readme/card-quickstart.svg" width="48.8%" alt="Quickstart &amp; Guides"/></a>&nbsp;
-  <a href="./docs/design/pluggable-drivers.md"><img src="./brand/readme/card-drivers.svg" width="48.8%" alt="Pluggable Drivers"/></a>
+  <a href="./docs/user/README.md"><picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/card-quickstart-light.svg"/><img src="./brand/readme/card-quickstart.svg" width="48.8%" alt="Quickstart &amp; Guides"/></picture></a>&nbsp;
+  <a href="./examples/crawler-core-template/README.md"><picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/card-template-light.svg"/><img src="./brand/readme/card-template.svg" width="48.8%" alt="Crawler Core Template"/></picture></a>
   <br/>
-  <a href="./docs/PHASES.md"><img src="./brand/readme/card-phases.svg" width="48.8%" alt="Phases &amp; Gates"/></a>&nbsp;
-  <a href="./harness/README.md"><img src="./brand/readme/card-harness.svg" width="48.8%" alt="Reference Harness"/></a>
+  <a href="./docs/user/grounded-small-models.md"><picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/card-grounding-light.svg"/><img src="./brand/readme/card-grounding.svg" width="48.8%" alt="Grounding Small Models"/></picture></a>&nbsp;
+  <a href="./docs/PHASES.md"><picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/card-phases-light.svg"/><img src="./brand/readme/card-phases.svg" width="48.8%" alt="Phases &amp; Local Gate"/></picture></a>
 </p>
 
 ---
@@ -33,11 +33,25 @@ being prepared; Apache-2.0 when it goes public ([DR-003](docs/decisions/DR-003-o
 
 ## What it does
 
+<!-- markframe:block:arch-layers:start -->
+<p align="center">
+  <picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/diagram-arch-layers-light.svg"/><img src="./brand/readme/diagram-arch-layers.svg" width="100%" alt="TIDED · OPEN-CORE ARCHITECTURE -- DECLARATION / ISOLATED KEEPER / READ &amp; POLICY"/></picture>
+</p>
+<!-- markframe:block:arch-layers:end -->
+
 You declare the sources your agent or pipeline depends on (a docs site, a statutory index, a feed,
 a folder, a raw PDF) in a `tided.toml` checked into your project. A single static Go daemon on your
 machine fetches them on a schedule inside an isolated `tided fetch-worker` subprocess, keeps only
 what changed, and serves exact, bounded reads over CLI and MCP with `sha256`, `source`,
 `content_type`, `fresh_as_of`, and `changed_since` attached.
+
+<!-- markframe:block:open-boundary:start -->
+<p align="center">
+  <a href="./docs/decisions/DR-003-open-source-scope-and-contracts.md">
+    <picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/callout-open-boundary-light.svg"/><img src="./brand/readme/callout-open-boundary.svg" width="100%" alt="NOTE: Complete local open-source substrate — zero capability gates (DR-003)"/></picture>
+  </a>
+</p>
+<!-- markframe:block:open-boundary:end -->
 
 - **Open keeper substrate:** complete locally for one developer or open-source project forever,
   with zero capability gates and zero per-page metering ([DR-003](docs/decisions/DR-003-open-source-scope-and-contracts.md)).
@@ -121,9 +135,50 @@ Attach an MCP client from inside a project directory with `tided mcp`. See
 [docs/user/quickstart.md](docs/user/quickstart.md) for HTTP, `pages`, `links`, `news`, and MCP
 examples.
 
+## Why bounded reads beat model memory
+
+In [harness/usecases/README.md](harness/usecases/README.md), the same local model (`Qwen3-30B-A3B`
+Q4_K_M on CPU-only Linux, reasoning off) answered eight live external facts across three runs each
+with truth read from the live source at run start:
+
+<!-- markframe:block:memory-proof:start -->
+<p align="center">
+  <picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/table-memory-proof-light.svg"/><img src="./brand/readme/table-memory-proof.svg" width="100%" alt="TABLE 1 — LIVE EXTERNAL FACTS (QWEN3-30B-A3B CPU, 24 ROWS/ARM) · BOUNDED READS BEAT STALE MEMORY"/></picture>
+</p>
+
+<details>
+<summary>Copy as Markdown</summary>
+
+| Arm | What the model had | Correct | Stale Trust | Tokens / Task |
+| :--- | :--- | ---: | ---: | ---: |
+| `alone` | No tools (weights only) | `0/24` | `2/24` | `115` |
+| `memory` | Dated stale note in context | `0/24` | `21/24` | `159` |
+| `memfetch` | Stale note + raw fetch_url | `11/24` | `7/24` | `2,557` |
+| `fetch` | Raw fetch_url (3 overflowed) | `18/24` | `0/24` | `5,334` |
+| `TIDED` | **Bounded MCP + fresh_as_of (24/24)** | `21/24` | `0/24` | `1,932` |
+
+<sub>TABLE 1 — LIVE EXTERNAL FACTS (QWEN3-30B-A3B CPU, 24 ROWS/ARM) · BOUNDED READS BEAT STALE MEMORY</sub>
+
+</details>
+<!-- markframe:block:memory-proof:end -->
+
+<!-- markframe:block:grounding-tip:start -->
+<p align="center">
+  <a href="./docs/user/grounded-small-models.md">
+    <picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/callout-grounding-tip-light.svg"/><img src="./brand/readme/callout-grounding-tip.svg" width="100%" alt="TIP: Reproduce the stale-memory trap vs. TIDED on your own local model"/></picture>
+  </a>
+</p>
+<!-- markframe:block:grounding-tip:end -->
+
 ## Status
 
-Verified 2026-12-04 via full host `sh hack/ci.sh` (`darwin/arm64`, Go 1.27, exit 0, zero leaked
+<!-- markframe:block:status-kpis:start -->
+<p align="center">
+  <picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/stats-status-kpis-light.svg"/><img src="./brand/readme/stats-status-kpis.svg" width="100%" alt="VERIFIED LOCAL GATE -- Phases Met: M0–M2.7, Race Tests: 12 / 12, Static Targets: 3 OS, Token Spread: &lt; 2 : 1"/></picture>
+</p>
+<!-- markframe:block:status-kpis:end -->
+
+Verified 2026-12-05 via full host `sh hack/ci.sh` (`darwin/arm64`, Go 1.27, exit 0, zero leaked
 processes): M0, M1, M2.0, M2.3 (bounded reference upkeep), M2.4 (bounded news references), M2.5
 (structural HTML5 page-component extraction), M2.6 (modular crawler core modes), and M2.7
 (decoupled formula-gate feature export and optional `tided gate` runner) are done; M2 fetch

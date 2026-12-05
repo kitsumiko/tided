@@ -1,0 +1,98 @@
+{
+  "extends": "../theme.json",
+  "blocks": {
+    "sec-ext": {
+      "type": "section",
+      "variant": "monograph",
+      "index": "01",
+      "eyebrow": "OPEN EXTENSION SEAMS",
+      "title": "Extending the TIDED Crawler Core",
+      "meta": "DR-003 · DR-006 · ZERO CAPABILITY GATES",
+      "accent": "blue"
+    },
+    "seams-layers": {
+      "type": "diagram",
+      "variant": "layers",
+      "title": "TIDED · MODULAR EXTENSION STACK",
+      "caption": "FIG 1 — FOUR COMPOSABLE SEAMS BOUNDED BY EXPLICIT JSON & MCP CONTRACTS",
+      "layers": [
+        {
+          "label": "MODULES & TIMERS",
+          "sub": "tided.toml cadence",
+          "accent": "cyan",
+          "items": ["schedule", "host_interval", "max_concurrent", "render_wait"],
+          "tag": "POLITE"
+        },
+        {
+          "label": "MODES & TOOLS",
+          "sub": "Opt-in capture",
+          "accent": "blue",
+          "items": ["shape=components", "parsers=[...]", "capture=package", "redirect_trace"],
+          "tag": "OPT-IN"
+        },
+        {
+          "label": "EXTERNAL DRIVERS",
+          "sub": "Isolated subprocess",
+          "accent": "violet",
+          "items": ["fetch-worker", "Playwright", "Selenium", "tided-driver-*"],
+          "tag": "SANDBOX"
+        },
+        {
+          "label": "SKILLS & GATES",
+          "sub": "Read-only agents",
+          "accent": "teal",
+          "items": ["MCP stdio", "skill template", "JSONL features", "graphula/v1 gate"],
+          "tag": "BOUNDED"
+        }
+      ]
+    },
+    "knobs-spec": {
+      "type": "table",
+      "variant": "spec",
+      "caption": "TABLE 1 — DECLARATIVE TIMING, LENS & CAPTURE KNOBS IN TIDED.TOML",
+      "copy_fallback": true,
+      "columns": [
+        { "label": "Key", "style": "mono" },
+        { "label": "Behavior", "style": "sans" },
+        { "label": "Default / Bounds", "align": "right", "style": "status" }
+      ],
+      "rows": [
+        [
+          { "text": "schedule", "sub": "Freshness window" },
+          "Marks stale:true and triggers keeper refetch",
+          { "text": "1h (10s folder)", "accent": "cyan", "badge": true }
+        ],
+        [
+          { "text": "host_interval", "sub": "Origin pacing" },
+          "Minimum delay between requests; raised by robots.txt",
+          { "text": "250ms min", "accent": "teal", "badge": true }
+        ],
+        [
+          { "text": "render_wait", "sub": "JS settle cap" },
+          "Forwarded to Chrome virtual time and external drivers",
+          { "text": "0s..60s (5s)", "accent": "blue", "badge": true }
+        ],
+        [
+          { "text": "parsers", "sub": "HTML5 lenses" },
+          "Unrequested lenses export JSON null, never 0",
+          { "text": "all | subset", "accent": "violet", "badge": true }
+        ],
+        [
+          { "text": "tools", "sub": "Opt-in probes" },
+          "redirect_trace (<=5 hops, no downgrade) & screenshot",
+          { "text": "off by default", "accent": "amber", "badge": true }
+        ]
+      ]
+    },
+    "template-callout": {
+      "type": "callout",
+      "variant": "rule",
+      "kind": "tip",
+      "title": "Start from the runnable Crawler Core Template",
+      "lines": "Includes a live-tested tided.toml, an executable fetch-worker shell driver stub, and a portable MCP agent skill template under examples/crawler-core-template/.",
+      "cta": "SKILLS & MCP ↗",
+      "url": "#5-adding-agent-skills-tided-mcp"
+    }
+  },
+  "attribution": false
+}

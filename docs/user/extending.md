@@ -1,22 +1,54 @@
-# Extending the TIDED Crawler Core
+<!-- markframe:block:sec-ext:start -->
+<p align="center">
+  <picture><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/extending/section-sec-ext-light.svg"/><img src="../../brand/readme/extending/section-sec-ext.svg" width="100%" alt="01 -- Extending the TIDED Crawler Core"/></picture>
+</p>
+<!-- markframe:block:sec-ext:end -->
 
 TIDED is built as a modular local substrate: **data freshness and bounded reads** stay in the
 keeper daemon, while **acquisition, structural observation, skills, and policy decisions** attach
 through explicit, open contracts ([DR-003](../decisions/DR-003-open-source-scope-and-contracts.md),
 [DR-006](../decisions/DR-006-structural-capture-and-policy-export.md)).
 
-Start from the runnable template in [examples/crawler-core-template/](../../examples/crawler-core-template/).
+<!-- markframe:block:seams-layers:start -->
+<p align="center">
+  <picture><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/extending/diagram-seams-layers-light.svg"/><img src="../../brand/readme/extending/diagram-seams-layers.svg" width="100%" alt="TIDED · MODULAR EXTENSION STACK -- MODULES &amp; TIMERS / MODES &amp; TOOLS / EXTERNAL DRIVERS / SKILLS &amp; GATES"/></picture>
+</p>
+<!-- markframe:block:seams-layers:end -->
+
+<!-- markframe:block:template-callout:start -->
+<p align="center">
+  <a href="#5-adding-agent-skills-tided-mcp">
+    <picture><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/extending/callout-template-callout-light.svg"/><img src="../../brand/readme/extending/callout-template-callout.svg" width="100%" alt="TIP: Start from the runnable Crawler Core Template"/></picture>
+  </a>
+</p>
+<!-- markframe:block:template-callout:end -->
+
+Browse the runnable starter bundle directly in [examples/crawler-core-template/](../../examples/crawler-core-template/).
 
 ## 1. Modules and Timers (`tided.toml`)
 
-Every tracked source is a `[[module]]` block with explicit timing controls:
+Every tracked source is a `[[module]]` block with explicit timing, lens, and opt-in tool controls:
 
-| Key | Purpose | Bounds / Default |
-|---|---|---|
-| `schedule` | Freshness interval before the module marks `stale: true` and refetches | Go duration (default `1h`, `10s` for `folder`) |
-| `host_interval` | Minimum gap between requests to the same origin | Go duration (default `250ms`; raised by `robots.txt` `Crawl-delay`) |
-| `max_concurrent` | In-flight request limit per origin | integer (default `1`) |
-| `render_wait` | Bounded JS settle wait forwarded to Chrome (`--virtual-time-budget`) and external drivers (`render_wait_ms`) | `0s`..`60s` (default `5s` when rendering) |
+<!-- markframe:block:knobs-spec:start -->
+<p align="center">
+  <picture><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/extending/table-knobs-spec-light.svg"/><img src="../../brand/readme/extending/table-knobs-spec.svg" width="100%" alt="TABLE 1 — DECLARATIVE TIMING, LENS &amp; CAPTURE KNOBS IN TIDED.TOML"/></picture>
+</p>
+
+<details>
+<summary>Copy as Markdown</summary>
+
+| Key | Behavior | Default / Bounds |
+| :--- | :--- | ---: |
+| `schedule` (Freshness window) | Marks stale:true and triggers keeper refetch | 1h (10s folder) |
+| `host_interval` (Origin pacing) | Minimum delay between requests; raised by robots.txt | 250ms min |
+| `render_wait` (JS settle cap) | Forwarded to Chrome virtual time and external drivers | 0s..60s (5s) |
+| `parsers` (HTML5 lenses) | Unrequested lenses export JSON null, never 0 | all &#124; subset |
+| `tools` (Opt-in probes) | redirect_trace (<=5 hops, no downgrade) & screenshot | off by default |
+
+<sub>TABLE 1 — DECLARATIVE TIMING, LENS & CAPTURE KNOBS IN TIDED.TOML</sub>
+
+</details>
+<!-- markframe:block:knobs-spec:end -->
 
 ## 2. Observation Modes and Parser Lenses
 
