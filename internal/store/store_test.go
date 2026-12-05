@@ -2,6 +2,8 @@ package store
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -74,5 +76,18 @@ func TestStoreConditionalValidatorsAndErrorStaleness(t *testing.T) {
 	}
 	if got := GetState(m.Project, m.Name).ETag; got != `"etag-2"` {
 		t.Fatalf("expected updated ETag %q, got %q", `"etag-2"`, got)
+	}
+
+	// If versions/ is missing on disk, TouchNotModified must fail closed AND clear stale validators
+	// so the next poll performs an unconditional GET instead of looping on 304 forever.
+	if err := os.RemoveAll(filepath.Join(Root(), "modules", m.Project, m.Name, "versions")); err != nil {
+		t.Fatalf("remove versions: %v", err)
+	}
+	if err := TouchNotModified(m.Project, m.Name, `"etag-2"`, "Mon, 01 Dec 2026 00:00:00 GMT"); err == nil || !strings.Contains(err.Error(), "baseline") {
+		t.Fatalf("expected missing-baseline error after versions removal, got %v", err)
+	}
+	stCleared := GetState(m.Project, m.Name)
+	if stCleared.ETag != "" || stCleared.LastModified != "" {
+		t.Fatalf("expected stale validators cleared after missing-baseline 304, got etag=%q lm=%q", stCleared.ETag, stCleared.LastModified)
 	}
 }

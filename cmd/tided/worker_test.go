@@ -271,4 +271,53 @@ func TestWorkerValidatorsAndFetchDue304Isolation(t *testing.T) {
 	if err != nil || string(freshContent) != "https://example.invalid/t26.zip\tTitle 26\n" {
 		t.Fatalf("sibling unversioned module did not store 200 content: content=%q err=%v", string(freshContent), err)
 	}
+
+	// 4. Missing-baseline self-heal via fetchDue: remove versions/ on disk -> first poll hits 304,
+	// fails closed, and clears stale validators; next poll sends unconditional GET and recovers.
+	if err := os.RemoveAll(filepath.Join(store.Root(), "modules", "cond", "a-existing", "versions")); err != nil {
+		t.Fatalf("remove versions dir: %v", err)
+	}
+	runFetchWorker = func(_ context.Context, req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		calls = append(calls, req)
+		if req.ETag != "" || req.LastModified != "" {
+			return fetch.WorkerResponse{
+				FinalURL:     req.Source,
+				NotModified:  true,
+				ETag:         req.ETag,
+				LastModified: req.LastModified,
+			}, nil
+		}
+		return fetch.WorkerResponse{
+			Files: []fetch.WorkerFile{{
+				Path:     store.Path,
+				Content:  []byte("https://example.invalid/recovered.zip\tRecovered\n"),
+				MIMEType: "text/plain",
+			}},
+			FinalURL:     req.Source,
+			ContentType:  "text/plain",
+			RawBytes:     48,
+			ETag:         `"v2-recovered"`,
+			LastModified: "Fri, 04 Dec 2026 00:00:00 GMT",
+		}, nil
+	}
+	calls = nil
+	if err := fetchDue("cond", true); err == nil || !strings.Contains(err.Error(), "baseline") {
+		t.Fatalf("expected missing-baseline 304 failure on first recovery poll, got %v", err)
+	}
+	stAfterMiss := store.GetState("cond", "a-existing")
+	if stAfterMiss.ETag != "" || stAfterMiss.LastModified != "" {
+		t.Fatalf("expected validators cleared after missing-baseline 304, got %+v", stAfterMiss)
+	}
+	calls = nil
+	if err := fetchDue("cond", true); err != nil {
+		t.Fatalf("expected second fetchDue to self-heal via unconditional GET, got %v", err)
+	}
+	recovered, _, err := store.Latest("cond", "a-existing")
+	if err != nil || !strings.Contains(string(recovered), "recovered.zip") {
+		t.Fatalf("expected recovered snapshot after self-heal, got content=%q err=%v", string(recovered), err)
+	}
+	stRecovered := store.GetState("cond", "a-existing")
+	if store.Stale(linkMod, stRecovered) || stRecovered.ETag != `"v2-recovered"` {
+		t.Fatalf("expected fresh recovered state with new ETag, got %+v", stRecovered)
+	}
 }

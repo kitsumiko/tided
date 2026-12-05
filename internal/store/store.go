@@ -383,6 +383,12 @@ func PutFilesWithValidators(project, name string, files []File, etag, lastModifi
 func TouchNotModified(project, name, etag, lastModified string) error {
 	prev, _ := latestIndex(project, name)
 	if prev == nil || len(prev.Paths) == 0 {
+		s := GetState(project, name)
+		if s.ETag != "" || s.LastModified != "" {
+			s.ETag = ""
+			s.LastModified = ""
+			_ = putState(project, name, s)
+		}
 		return fmt.Errorf("module %s/%s received 304 Not Modified without a stored baseline snapshot", project, name)
 	}
 	now := time.Now().UTC()
