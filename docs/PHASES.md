@@ -231,6 +231,19 @@ phases:
             met: true
             method: e2e
             check: verified 2026-12-04 via `hack/acceptance/formula_gates.sh` (`formula_gates: real graphula e2e verified` and `formula_gates: PASS`) and `sh hack/ci.sh`
+      - id: M2.8
+        title: Bounded source discovery, relocation recovery, and goal-directed digging
+        design: ["docs/design/discovery.md", "docs/design/page-components.md", "docs/design/pluggable-drivers.md"]
+        status: todo
+        deliverables:
+          - id: M2.8-d1
+            done: false
+            desc: "`tided discover` (`-mode surface`, `-mode relocate`, `-mode dig`) runs inside the isolated worker subprocess, emits canonical `tided.discovery/v1` JSON and optional `-emit-toml` proposals without mutating disk manifests, enforces `robots.txt` + depth/page/byte/origin caps, and supports fail-closed external `-driver <slug>` discovery drivers (R-47..R-50)"
+        acceptance:
+          - id: M2.8-a1
+            met: false
+            method: e2e
+            check: hack/acceptance/discovery.sh proves JS-shell surface + RSS/sitemap discovery, 404 relocation recovery without manifest mutation, goal-directed bounded digging with robots/max-pages enforcement and static JS api_hints, and fail-closed external discovery driver isolation against offline loopback fixtures (skeleton stays red until implemented)
   - id: M3
     title: Install and packaging
     design: ["§5.3", "§5.4", "§5.6"]
