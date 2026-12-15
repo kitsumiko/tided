@@ -2,7 +2,9 @@
 package robots
 
 import (
+	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -109,4 +111,43 @@ func Policy(text, path, query string) (bool, time.Duration) {
 		}
 	}
 	return allow, delay
+}
+
+// Sitemaps extracts deduplicated, sorted HTTP(S) Sitemap URLs from a robots.txt document (RFC 9309).
+// Sitemap directives apply outside User-agent groups; URLs with non-HTTP(S) schemes or embedded
+// credentials are ignored.
+func Sitemaps(text string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(strings.SplitN(line, "#", 2)[0])
+		key, value, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		if !strings.EqualFold(strings.TrimSpace(key), "sitemap") {
+			continue
+		}
+		raw := strings.TrimSpace(value)
+		if raw == "" {
+			continue
+		}
+		u, err := url.Parse(raw)
+		if err != nil {
+			continue
+		}
+		scheme := strings.ToLower(u.Scheme)
+		if (scheme != "http" && scheme != "https") || u.Host == "" || u.User != nil {
+			continue
+		}
+		u.Scheme = scheme
+		u.Host = strings.ToLower(u.Host)
+		norm := u.String()
+		if !seen[norm] {
+			seen[norm] = true
+			out = append(out, norm)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
