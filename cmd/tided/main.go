@@ -34,6 +34,7 @@ const usage = `tided — TIDED keeper CLI and MCP server
   tided sync [-once]                                                         apply the tided.toml found from here and fetch its modules once
   tided mcp [-project P]                                                     serve the project over MCP on stdio
   tided parse [-url URL] [-representation R] [-content-type CT] [-only LIST] [-jsonl] [FILE...]  extract tided.page-components/v1 offline
+  tided discover [-mode surface|relocate|dig] [-emit-toml] [-features] [flags] <url>...           bounded source discovery, relocation recovery, and goal-directed digging
   tided features [-project P] [-module M] [-graph PATH]                       export deterministic policy feature JSONL rows (null for unobserved)
   tided gate -graph PATH [-compare PATH] [-output ID]... [-project P] [-module M] [-bin PATH]  evaluate stored modules via an external graphula binary
   tided upkeep register|check|status|pause|resume -manifest PATH              maintain explicitly bound references
@@ -259,6 +260,20 @@ func main() {
 	if cmd == "fetch-worker" {
 		if err := fetchWorkerCommand(); err != nil {
 			fmt.Fprintln(os.Stderr, "fetch-worker:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if cmd == "discover-worker" {
+		if err := discoverWorkerCommand(); err != nil {
+			fmt.Fprintln(os.Stderr, "discover-worker:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if cmd == "discover" {
+		if err := runDiscoverCLI(args); err != nil {
+			fmt.Fprintln(os.Stderr, "discover:", err)
 			os.Exit(1)
 		}
 		return
