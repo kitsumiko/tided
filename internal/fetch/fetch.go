@@ -295,31 +295,76 @@ func (c *Client) doOnce(ctx context.Context, u *url.URL, maxBytes int, etag, las
 	return body, resp.StatusCode, resp.Header, nil
 }
 
-func (c *Client) checkRobots(ctx context.Context, target *url.URL) error {
-	origin := originOf(target)
+// RobotsReport summarizes the evaluated robots.txt policy and declared Sitemap URLs for one target.
+type RobotsReport struct {
+	Origin     string
+	Allowed    bool
+	CrawlDelay time.Duration
+	Sitemaps   []string
+}
+
+func (c *Client) ensureRobotsRules(ctx context.Context, origin string) (string, error) {
 	c.mu.Lock()
 	c.initMapsLocked()
 	entry, ok := c.rules[origin]
 	fresh := ok && c.now().Sub(entry.fetchedAt) < c.robotsTTL()
 	c.mu.Unlock()
 
-	var rules string
 	if fresh {
-		rules = entry.rules
+		return entry.rules, nil
+	}
+	robotsURL, err := parseWebURL(origin + "/robots.txt")
+	if err != nil {
+		return "", fmt.Errorf("robots check: %w", err)
+	}
+	fetchedRules, err := c.fetchRobots(ctx, robotsURL)
+	if err != nil {
+		return "", err
+	}
+	c.mu.Lock()
+	c.initMapsLocked()
+	c.rules[origin] = robotsEntry{rules: fetchedRules, fetchedAt: c.now()}
+	c.mu.Unlock()
+	return fetchedRules, nil
+}
+
+// RobotsInfo fetches (or reuses cached) robots.txt for rawURL's origin, applies Crawl-delay
+// limits fail-closed, and returns allow status, effective delay, and declared Sitemap URLs.
+func (c *Client) RobotsInfo(ctx context.Context, rawURL string) (RobotsReport, error) {
+	u, err := parseWebURL(rawURL)
+	if err != nil {
+		return RobotsReport{}, err
+	}
+	origin := originOf(u)
+	rules, err := c.ensureRobotsRules(ctx, origin)
+	if err != nil {
+		return RobotsReport{Origin: origin}, err
+	}
+	allowed, delay := robots.Policy(rules, u.EscapedPath(), u.RawQuery)
+	if delay > c.maxCrawlDelay() {
+		return RobotsReport{Origin: origin}, fmt.Errorf("%s: robots crawl-delay (%s) exceeds limit (%s)", u.String(), delay, c.maxCrawlDelay())
+	}
+	c.mu.Lock()
+	c.initMapsLocked()
+	if delay > 0 {
+		c.delays[origin] = delay
 	} else {
-		robotsURL, err := parseWebURL(origin + "/robots.txt")
-		if err != nil {
-			return fmt.Errorf("robots check: %w", err)
-		}
-		fetchedRules, err := c.fetchRobots(ctx, robotsURL)
-		if err != nil {
-			return err
-		}
-		rules = fetchedRules
-		c.mu.Lock()
-		c.initMapsLocked()
-		c.rules[origin] = robotsEntry{rules: rules, fetchedAt: c.now()}
-		c.mu.Unlock()
+		delete(c.delays, origin)
+	}
+	c.mu.Unlock()
+	return RobotsReport{
+		Origin:     origin,
+		Allowed:    allowed,
+		CrawlDelay: delay,
+		Sitemaps:   robots.Sitemaps(rules),
+	}, nil
+}
+
+func (c *Client) checkRobots(ctx context.Context, target *url.URL) error {
+	origin := originOf(target)
+	rules, err := c.ensureRobotsRules(ctx, origin)
+	if err != nil {
+		return err
 	}
 
 	allowed, delay := robots.Policy(rules, target.EscapedPath(), target.RawQuery)
@@ -396,6 +441,17 @@ func (c *Client) FetchConditional(ctx context.Context, rawURL string, maxBytes i
 
 // FetchConditionalWithOptions extends FetchConditional with opt-in hop-by-hop redirect tracing.
 func (c *Client) FetchConditionalWithOptions(ctx context.Context, rawURL string, maxBytes int, etag, lastModified string, recordTrace bool) (FetchResult, error) {
+	return c.fetchInternal(ctx, rawURL, maxBytes, etag, lastModified, recordTrace, false)
+}
+
+// Probe performs an unconditional polite fetch with full robots.txt, politeness, redirect safety,
+// and maxBytes enforcement, returning non-2xx HTTP responses (such as 404 or 410) in FetchResult
+// with err == nil so discovery and relocation workflows can inspect status codes and redirect chains.
+func (c *Client) Probe(ctx context.Context, rawURL string, maxBytes int, recordTrace bool) (FetchResult, error) {
+	return c.fetchInternal(ctx, rawURL, maxBytes, "", "", recordTrace, true)
+}
+
+func (c *Client) fetchInternal(ctx context.Context, rawURL string, maxBytes int, etag, lastModified string, recordTrace, allowNon2xx bool) (FetchResult, error) {
 	if maxBytes <= 0 {
 		maxBytes = MaxBytes
 	}
@@ -487,14 +543,36 @@ func (c *Client) FetchConditionalWithOptions(ctx context.Context, rawURL string,
 			u = next
 			continue
 		}
-		if status < 200 || status > 299 {
-			return FetchResult{}, fmt.Errorf("%s: status %d", u.String(), status)
-		}
 		ct := hdr.Get("Content-Type")
 		if i := strings.Index(ct, ";"); i >= 0 {
 			ct = ct[:i]
 		}
 		normCT := strings.ToLower(strings.TrimSpace(ct))
+		if status < 200 || status > 299 {
+			if !allowNon2xx {
+				return FetchResult{}, fmt.Errorf("%s: status %d", u.String(), status)
+			}
+			if trace != nil {
+				trace.Hops = append(trace.Hops, RedirectHop{
+					Hop:            hop + 1,
+					URL:            u.String(),
+					Status:         status,
+					Mechanism:      "final_response",
+					ContentType:    normCT,
+					SetCookieNames: extractCookieNames(hdr),
+				})
+				trace.FinalURL = u.String()
+				trace.HopCount = len(trace.Hops)
+				trace.Complete = true
+			}
+			return FetchResult{
+				Body:          body,
+				ContentType:   normCT,
+				FinalURL:      u.String(),
+				StatusCode:    status,
+				RedirectTrace: trace,
+			}, nil
+		}
 		if trace != nil {
 			trace.Hops = append(trace.Hops, RedirectHop{
 				Hop:            hop + 1,
