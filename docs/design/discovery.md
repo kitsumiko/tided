@@ -1,6 +1,6 @@
 # Bounded Source Discovery, Relocation Recovery, and Goal-Directed Digging (`tided discover`)
 
-> Status: design specification (M2.8, skeleton gate pending implementation). Builds directly on
+> Status: implemented local slice (M2.8, fixture-tested via `hack/acceptance/discovery.sh`). Builds directly on
 > [page-components.md](page-components.md), [crawler-core-modes.md](crawler-core-modes.md),
 > [pluggable-drivers.md](pluggable-drivers.md), [formula-policy-gates.md](formula-policy-gates.md),
 > and [statutory-source-monitoring.md](statutory-source-monitoring.md). Follows

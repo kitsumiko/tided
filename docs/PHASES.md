@@ -234,16 +234,16 @@ phases:
       - id: M2.8
         title: Bounded source discovery, relocation recovery, and goal-directed digging
         design: ["docs/design/discovery.md", "docs/design/page-components.md", "docs/design/pluggable-drivers.md"]
-        status: todo
+        status: done
         deliverables:
           - id: M2.8-d1
-            done: false
-            desc: "`tided discover` (`-mode surface`, `-mode relocate`, `-mode dig`) runs inside the isolated worker subprocess, emits canonical `tided.discovery/v1` JSON and optional `-emit-toml` proposals without mutating disk manifests, enforces `robots.txt` + depth/page/byte/origin caps, and supports fail-closed external `-driver <slug>` discovery drivers (R-47..R-50)"
+            done: true
+            desc: "`tided discover` (`-mode surface`, `-mode relocate`, `-mode dig`) runs inside the isolated worker subprocess (`discover-worker`), emits canonical `tided.discovery/v1` JSON, reviewable `-emit-toml` proposals, and null-honest `-features` JSONL rows without mutating disk manifests, enforces `robots.txt` + depth/page/byte/origin caps, and supports fail-closed external `-driver <slug>` discovery drivers (R-47..R-50)"
         acceptance:
           - id: M2.8-a1
-            met: false
+            met: true
             method: e2e
-            check: hack/acceptance/discovery.sh proves JS-shell surface + RSS/sitemap discovery, 404 relocation recovery without manifest mutation, goal-directed bounded digging with robots/max-pages enforcement and static JS api_hints, and fail-closed external discovery driver isolation against offline loopback fixtures (skeleton stays red until implemented)
+            check: verified 2026-12-15 via `sh hack/ci.sh` (`hack/acceptance/discovery.sh` PASS: JS-shell surface + RSS/sitemap discovery + live `-emit-toml` sync, 404 relocation recovery without manifest mutation + null-honest features, goal-directed bounded digging with robots/max-pages/artifact/static-JS `api_hints`, and fail-closed + isolated external discovery driver)
   - id: M3
     title: Install and packaging
     design: ["§5.3", "§5.4", "§5.6"]
