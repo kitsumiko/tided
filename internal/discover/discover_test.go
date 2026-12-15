@@ -1,0 +1,375 @@
+package discover
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tided-io/tided/internal/fetch"
+	"github.com/tided-io/tided/internal/manifest"
+)
+
+type rtFunc func(*http.Request) (*http.Response, error)
+
+func (f rtFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func mkResp(status int, ct, body string, hdrs map[string]string) *http.Response {
+	h := make(http.Header)
+	if ct != "" {
+		h.Set("Content-Type", ct)
+	}
+	for k, v := range hdrs {
+		h.Set(k, v)
+	}
+	return &http.Response{
+		StatusCode: status,
+		Header:     h,
+		Body:       io.NopCloser(strings.NewReader(body)),
+	}
+}
+
+func newTestFetchClient(rt rtFunc) *fetch.Client {
+	now := time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC)
+	c := fetch.NewClient()
+	c.HTTPClient = &http.Client{
+		Transport: rt,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	c.MinInterval = time.Millisecond
+	c.Now = func() time.Time { return now }
+	c.Sleep = func(_ context.Context, d time.Duration) error {
+		now = now.Add(d)
+		return nil
+	}
+	return c
+}
+
+func TestDiscoverSurfaceThinSPAShellFeedSitemapAndEmitTOML(t *testing.T) {
+	c := newTestFetchClient(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host + r.URL.Path {
+		case "portal.invalid/robots.txt":
+			return mkResp(200, "text/plain", "User-agent: *\nAllow: /\nSitemap: https://portal.invalid/sitemap_index.xml\n", nil), nil
+		case "portal.invalid/sitemap_index.xml":
+			return mkResp(200, "application/xml", `<sitemapindex><sitemap><loc>https://portal.invalid/sitemap-uscode.xml</loc></sitemap></sitemapindex>`, nil), nil
+		case "portal.invalid/sitemap-uscode.xml":
+			return mkResp(200, "application/xml", `<urlset><url><loc>https://portal.invalid/rss/uscode.xml</loc></url><url><loc>https://portal.invalid/download.html</loc></url></urlset>`, nil), nil
+		case "portal.invalid/app/collection/USCODE":
+			html := `<!doctype html><html><head><title>USCODE Portal</title>` +
+				`<link rel="alternate" type="application/rss+xml" title="USCODE RSS" href="/rss/uscode.xml">` +
+				`</head><body><div id="root"></div><script>fetch("/api/v1/collections/USCODE.json");</script></body></html>`
+			return mkResp(200, "text/html", html, nil), nil
+		case "portal.invalid/rss/uscode.xml":
+			rss := `<?xml version="1.0"?><rss version="2.0"><channel><title>USCODE</title><item><title>Title 26</title></item></channel></rss>`
+			return mkResp(200, "application/rss+xml", rss, map[string]string{
+				"Last-Modified": "Sun, 14 Dec 2026 00:00:00 GMT",
+			}), nil
+		case "portal.invalid/llms.txt":
+			return mkResp(200, "text/plain", "# Portal Index\n- /rss/uscode.xml\n", nil), nil
+		default:
+			return mkResp(404, "text/plain", "not found", nil), nil
+		}
+	})
+
+	rep, err := ExecuteWithClient(context.Background(), c, Request{
+		Mode:        ModeSurface,
+		SeedURLs:    []string{"https://portal.invalid/app/collection/USCODE"},
+		MaxPages:    15,
+		MaxSitemaps: 5,
+	})
+	if err != nil {
+		t.Fatalf("ExecuteWithClient surface: %v", err)
+	}
+	if !rep.Diagnosis.ThinSPAShell {
+		t.Fatalf("expected ThinSPAShell=true, got %+v", rep.Diagnosis)
+	}
+	if rep.Diagnosis.StaticLinkCount != 0 {
+		t.Fatalf("expected 0 static links on SPA shell, got %d", rep.Diagnosis.StaticLinkCount)
+	}
+	if len(rep.Robots.Sitemaps) != 2 {
+		t.Fatalf("expected 2 expanded sitemaps, got %v", rep.Robots.Sitemaps)
+	}
+	if len(rep.Candidates) == 0 || rep.Candidates[0].URL != "https://portal.invalid/rss/uscode.xml" || rep.Candidates[0].RecommendedShape != "feed" {
+		t.Fatalf("expected top candidate to be discovered RSS feed, got %+v", rep.Candidates)
+	}
+	if !rep.Candidates[0].LastModifiedSupported || rep.Candidates[0].ETagSupported || rep.Candidates[0].SHA256 == "" {
+		t.Fatalf("unexpected feed candidate metadata: %+v", rep.Candidates[0])
+	}
+	if len(rep.APIHints) != 1 || rep.APIHints[0].URL != "https://portal.invalid/api/v1/collections/USCODE.json" || rep.APIHints[0].ByteEnd <= rep.APIHints[0].ByteStart {
+		t.Fatalf("expected static JS api hint with byte span, got %+v", rep.APIHints)
+	}
+	if !containsString(rep.EscalationHints, "use_discovered_feed") || !containsString(rep.EscalationHints, "browser_xhr_optional") {
+		t.Fatalf("expected feed + xhr escalation hints, got %v", rep.EscalationHints)
+	}
+
+	// EmitTOML must synthesize a valid manifest parseable by internal/manifest.
+	tomlText := rep.EmitTOML("portal")
+	tmpDir := t.TempDir()
+	tomlPath := filepath.Join(tmpDir, "tided.toml")
+	if err := os.WriteFile(tomlPath, []byte(tomlText), 0o644); err != nil {
+		t.Fatalf("write emitted toml: %v", err)
+	}
+	parsed, err := manifest.Load(tomlPath)
+	if err != nil {
+		t.Fatalf("emitted tided.toml failed manifest.Load: %v\n%s", err, tomlText)
+	}
+	if parsed.Project.Name != "portal" || len(parsed.Modules) == 0 || parsed.Modules[0].Shape != "feed" {
+		t.Fatalf("unexpected parsed emitted manifest: %+v", parsed)
+	}
+
+	// PolicyFeatureRow exports deterministic graphula/v1 features.
+	row := rep.PolicyFeatureRow("portal")
+	if row.Circumstances["thin_spa_shell"] != "true" {
+		t.Fatalf("expected thin_spa_shell=true in feature row, got %+v", row.Circumstances)
+	}
+	if row.Params["feed_count"] == nil || *row.Params["feed_count"] != "1" || row.Params["js_api_hint_count"] == nil || *row.Params["js_api_hint_count"] != "1" {
+		t.Fatalf("unexpected feature params: %+v", row.Params)
+	}
+}
+
+func TestDiscoverRelocate404AndPermanentRedirect(t *testing.T) {
+	c := newTestFetchClient(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host + r.URL.Path {
+		case "statute.invalid/robots.txt":
+			return mkResp(200, "text/plain", "User-agent: *\nAllow: /\nSitemap: https://statute.invalid/sitemap.xml\n", nil), nil
+		case "statute.invalid/sitemap.xml":
+			return mkResp(200, "application/xml", `<urlset><url><loc>https://statute.invalid/download.html</loc></url><url><loc>https://statute.invalid/about.html</loc></url></urlset>`, nil), nil
+		case "statute.invalid/download/download.shtml":
+			return mkResp(404, "text/html", "<html><body>404 Not Found</body></html>", nil), nil
+		case "statute.invalid/download/":
+			return mkResp(200, "text/html", `<html><body><a href="/download.html">Download Title 26 XML</a><a href="/about.html">About</a></body></html>`, nil), nil
+		case "statute.invalid/":
+			return mkResp(200, "text/html", `<html><body><a href="/download.html">Downloads</a></body></html>`, nil), nil
+		case "statute.invalid/download.html":
+			return mkResp(200, "text/html", `<html><body><h1>US Code Downloads</h1><a href="/xml_usc26.zip">Title 26</a></body></html>`, nil), nil
+		case "statute.invalid/about.html":
+			return mkResp(200, "text/html", `<html><body>About us</body></html>`, nil), nil
+		case "statute.invalid/old-guide":
+			return mkResp(301, "", "", map[string]string{"Location": "/new-guide"}), nil
+		case "statute.invalid/new-guide":
+			return mkResp(200, "text/html", `<html><body><h1>New Guide</h1></body></html>`, nil), nil
+		default:
+			return mkResp(404, "text/plain", "not found", nil), nil
+		}
+	})
+
+	// 1. 404 relocation recovery ranks /download.html #1.
+	rep404, err := ExecuteWithClient(context.Background(), c, Request{
+		Mode:        ModeRelocate,
+		SeedURLs:    []string{"https://statute.invalid/download/download.shtml"},
+		MaxPages:    15,
+		MaxSitemaps: 3,
+	})
+	if err != nil {
+		t.Fatalf("relocate 404: %v", err)
+	}
+	if rep404.Diagnosis.InitialStatus != 404 {
+		t.Fatalf("expected status 404, got %d", rep404.Diagnosis.InitialStatus)
+	}
+	if len(rep404.RelocationCandidates) == 0 || rep404.RelocationCandidates[0].CandidateURL != "https://statute.invalid/download.html" {
+		t.Fatalf("expected /download.html as top relocation candidate, got %+v", rep404.RelocationCandidates)
+	}
+	top := rep404.RelocationCandidates[0]
+	if top.Status != 200 || top.EvidenceSHA256 == "" || !containsString(top.MatchSignals, "basename_stem_match") {
+		t.Fatalf("unexpected top relocation candidate details: %+v", top)
+	}
+
+	// Unobserved HTML metrics on a 404 must export as JSON null (nil), never "0".
+	row := rep404.PolicyFeatureRow("statute")
+	if row.Params["http_status"] == nil || *row.Params["http_status"] != "404" {
+		t.Fatalf("expected http_status=404, got %+v", row.Params)
+	}
+	if row.Params["js_api_hint_count"] != nil || row.Params["visible_text_bytes"] != nil {
+		t.Fatalf("expected nil (JSON null) for unobserved HTML features on 404, got %+v", row.Params)
+	}
+	rawRow, _ := row.MarshalCompact()
+	if !strings.Contains(string(rawRow), `"js_api_hint_count":null`) {
+		t.Fatalf("expected explicit JSON null in serialized row: %s", string(rawRow))
+	}
+
+	// 2. Permanent 301 redirect produces score=100 redirect_permanent relocation candidate.
+	rep301, err := ExecuteWithClient(context.Background(), c, Request{
+		Mode:     ModeRelocate,
+		SeedURLs: []string{"https://statute.invalid/old-guide"},
+		MaxPages: 5,
+	})
+	if err != nil {
+		t.Fatalf("relocate 301: %v", err)
+	}
+	if len(rep301.RelocationCandidates) == 0 || rep301.RelocationCandidates[0].CandidateURL != "https://statute.invalid/new-guide" || rep301.RelocationCandidates[0].Score != 100 {
+		t.Fatalf("expected score=100 redirect_permanent candidate, got %+v", rep301.RelocationCandidates)
+	}
+}
+
+func TestDiscoverDigGoalDirectedPriorityRobotsCapsAndArtifacts(t *testing.T) {
+	hits := map[string]int{}
+	c := newTestFetchClient(func(r *http.Request) (*http.Response, error) {
+		hits[r.URL.Host+r.URL.Path]++
+		switch r.URL.Host + r.URL.Path {
+		case "dig.invalid/robots.txt":
+			return mkResp(200, "text/plain", "User-agent: *\nDisallow: /private/\n", nil), nil
+		case "dig.invalid/index.html":
+			html := `<!doctype html><html><head><title>Archive</title></head><body>` +
+				`<nav><a href="/noise-1.html">Noise 1</a><a href="/noise-2.html">Noise 2</a></nav>` +
+				`<main><table><tr><td><a href="/releases/title-26.html">Title 26 Releases</a></td></tr></table>` +
+				`<a rel="next" href="/page2.html">Next Page</a>` +
+				`<a href="/private/secret-release.html">Secret Release</a>` +
+				`<a href="https://evil.invalid/release.html">External Release</a>` +
+				`</main></body></html>`
+			return mkResp(200, "text/html", html, nil), nil
+		case "dig.invalid/page2.html":
+			html := `<!doctype html><html><head><title>Archive Page 2</title></head><body>` +
+				`<main><a href="/releases/2026-release.html">2026 Release</a>` +
+				`<a href="/files/xml_usc26.zip">Title 26 ZIP</a></main></body></html>`
+			return mkResp(200, "text/html", html, nil), nil
+		case "dig.invalid/releases/title-26.html":
+			html := `<!doctype html><html><head><title>Title 26</title></head><body>` +
+				`<main><p>Current release details for Title 26 statutory archive.</p>` +
+				`<a href="/releases/deep-level2.html">Deep Level 2 Release</a></main>` +
+				`<script>const endpoint = "/api/v2/releases.json";</script></body></html>`
+			return mkResp(200, "text/html", html, nil), nil
+		default:
+			return mkResp(200, "text/html", `<html><body><p>Other</p></body></html>`, nil), nil
+		}
+	})
+
+	rep, err := ExecuteWithClient(context.Background(), c, Request{
+		Mode:        ModeDig,
+		SeedURLs:    []string{"https://dig.invalid/index.html"},
+		MaxDepth:    2,
+		MaxPages:    3,
+		MaxSitemaps: 0,
+		Match:       "release|title-26",
+	})
+	if err != nil {
+		t.Fatalf("ExecuteWithClient dig: %v", err)
+	}
+	if hits["dig.invalid/private/secret-release.html"] != 0 {
+		t.Fatalf("robots-disallowed /private/ path was fetched %d times", hits["dig.invalid/private/secret-release.html"])
+	}
+	if hits["evil.invalid/release.html"] != 0 {
+		t.Fatalf("unlisted off-host URL was fetched %d times", hits["evil.invalid/release.html"])
+	}
+	if hits["dig.invalid/noise-1.html"] != 0 || hits["dig.invalid/noise-2.html"] != 0 {
+		t.Fatalf("boilerplate nav noise links were fetched during focused dig: %+v", hits)
+	}
+	if hits["dig.invalid/files/xml_usc26.zip"] != 0 {
+		t.Fatalf("linked .zip artifact should be recorded without fetching binary body")
+	}
+	if len(rep.Nodes) != 3 {
+		t.Fatalf("expected exactly 3 nodes under MaxPages=3, got %d: %+v", len(rep.Nodes), rep.Nodes)
+	}
+	if !containsString(rep.LimitsHit, "max_pages") || !containsString(rep.LimitsHit, "off_host_skipped") {
+		t.Fatalf("expected max_pages and off_host_skipped in LimitsHit, got %v", rep.LimitsHit)
+	}
+	foundZIP := false
+	for _, cand := range rep.Candidates {
+		if cand.URL == "https://dig.invalid/files/xml_usc26.zip" && cand.Kind == "raw_artifact" && cand.RecommendedShape == "raw" {
+			foundZIP = true
+		}
+	}
+	if !foundZIP {
+		t.Fatalf("expected linked .zip artifact candidate, got %+v", rep.Candidates)
+	}
+	if len(rep.APIHints) != 1 || rep.APIHints[0].URL != "https://dig.invalid/api/v2/releases.json" {
+		t.Fatalf("expected static JS api hint from descended page, got %+v", rep.APIHints)
+	}
+}
+
+func TestDiscoverWorkerIsolationExternalDriverAndValidation(t *testing.T) {
+	// 1. Validation fail-closed checks.
+	if _, err := (Request{Mode: "bogus", SeedURLs: []string{"https://a.invalid"}}).NormalizeAndValidate(); err == nil {
+		t.Fatal("expected invalid mode error")
+	}
+	if _, err := (Request{Mode: ModeDig, SeedURLs: []string{"https://a.invalid"}, MaxDepth: 99}).NormalizeAndValidate(); err == nil {
+		t.Fatal("expected max_depth ceiling error")
+	}
+	if _, err := (Request{Mode: ModeDig, SeedURLs: []string{"https://a.invalid"}, MaxPages: 500}).NormalizeAndValidate(); err == nil {
+		t.Fatal("expected max_pages ceiling error")
+	}
+	if _, err := (Request{Mode: ModeSurface, SeedURLs: []string{"https://user:pass@a.invalid"}}).NormalizeAndValidate(); err == nil {
+		t.Fatal("expected embedded credentials rejection")
+	}
+	if _, err := (Request{Mode: ModeSurface, SeedURLs: []string{"https://a.invalid"}, Driver: "../evil/bin"}).NormalizeAndValidate(); err == nil {
+		t.Fatal("expected invalid driver slug rejection")
+	}
+
+	// 2. Missing external driver fails closed.
+	if _, err := RunWorker(context.Background(), "", Request{
+		Mode:     ModeSurface,
+		SeedURLs: []string{"https://a.invalid"},
+		Driver:   "missing-discover-driver",
+	}); err == nil || !strings.Contains(err.Error(), "driver missing-discover-driver not installed") {
+		t.Fatalf("expected fail-closed missing driver error, got %v", err)
+	}
+
+	// 2b. Built-in chrome driver fails closed with errored: no browser across dig mode when absent.
+	t.Setenv("TIDED_BROWSER", "none")
+	c := newTestFetchClient(func(r *http.Request) (*http.Response, error) {
+		return mkResp(404, "text/plain", "", nil), nil
+	})
+	repChrome, err := ExecuteWithClient(context.Background(), c, Request{
+		Mode:     ModeDig,
+		SeedURLs: []string{"https://a.invalid/app"},
+		Driver:   "chrome",
+	})
+	if err != nil {
+		t.Fatalf("ExecuteWithClient chrome unexpected top-level err: %v", err)
+	}
+	if repChrome.Error != "errored: no browser" {
+		t.Fatalf("expected chrome dig mode to fail closed with errored: no browser, got %+v", repChrome)
+	}
+
+	if runtime.GOOS == "windows" {
+		return
+	}
+
+	// 3. Executable external discovery driver runs with stripped env ($TIDED_HOME/$HOME absent) and empty workdir.
+	t.Setenv("TIDED_HOME", t.TempDir())
+	drv := filepath.Join(t.TempDir(), "fake-discover-driver.sh")
+	script := `#!/bin/sh
+if [ -n "${TIDED_HOME:-}" ] || [ -n "${HOME:-}" ]; then
+  echo "LEAKED_ENV" >&2
+  exit 99
+fi
+if [ -n "$(ls -A .)" ]; then
+  echo "NON_EMPTY_WORKDIR" >&2
+  exit 98
+fi
+cat >/dev/null
+printf '{"schema":"tided.discovery/v1","mode":"surface","seed_urls":["https://a.invalid/"],"driver":"custom-disc","robots":{"origin":"https://a.invalid","allowed":true,"crawl_delay_ms":0,"sitemaps":[]},"diagnosis":{"initial_status":200},"candidates":[],"relocation_candidates":[],"api_hints":[],"escalation_hints":[],"nodes":[],"edges":[],"limits_hit":[]}\n'
+`
+	if err := os.WriteFile(drv, []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake driver: %v", err)
+	}
+	t.Setenv("TIDED_DRIVER_CUSTOM_DISC", drv)
+	rep, err := RunWorker(context.Background(), "", Request{
+		Mode:     ModeSurface,
+		SeedURLs: []string{"https://a.invalid/"},
+		Driver:   "custom-disc",
+	})
+	if err != nil {
+		t.Fatalf("external discovery driver failed: %v", err)
+	}
+	if rep.Schema != SchemaVersion || rep.Driver != "custom-disc" || rep.Diagnosis.InitialStatus != 200 {
+		t.Fatalf("unexpected external discovery report: %+v", rep)
+	}
+
+	// Verify canonical JSON marshaling succeeds cleanly.
+	b, err := rep.MarshalCanonical()
+	if err != nil {
+		t.Fatalf("MarshalCanonical: %v", err)
+	}
+	var roundTrip Report
+	if err := json.Unmarshal(b, &roundTrip); err != nil || roundTrip.Schema != SchemaVersion {
+		t.Fatalf("canonical JSON round-trip failed: err=%v rep=%+v", err, roundTrip)
+	}
+}

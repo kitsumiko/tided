@@ -1,0 +1,1026 @@
+package discover
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"net/url"
+	"path"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/tided-io/tided/internal/fetch"
+	"github.com/tided-io/tided/internal/pagecomp"
+)
+
+// Execute runs a bounded discovery request using a fresh polite HTTP client.
+func Execute(ctx context.Context, req Request) (Report, error) {
+	return ExecuteWithClient(ctx, fetch.NewClient(), req)
+}
+
+// ExecuteWithClient runs a bounded discovery request against a supplied polite fetch.Client.
+func ExecuteWithClient(ctx context.Context, c *fetch.Client, req Request) (Report, error) {
+	norm, err := req.NormalizeAndValidate()
+	if err != nil {
+		return Report{}, err
+	}
+	if c == nil {
+		c = fetch.NewClient()
+	}
+	if norm.HostIntervalMS > 0 {
+		c.MinInterval = time.Duration(norm.HostIntervalMS) * time.Millisecond
+	}
+
+	runCtx, cancel := context.WithTimeout(ctx, time.Duration(norm.TimeoutMS)*time.Millisecond)
+	defer cancel()
+
+	allowedHosts := map[string]bool{}
+	for _, su := range norm.SeedURLs {
+		if u, err := url.Parse(su); err == nil && u.Host != "" {
+			allowedHosts[u.Host] = true
+		}
+	}
+	for _, h := range norm.AllowHosts {
+		allowedHosts[h] = true
+	}
+
+	var matchRE *regexp.Regexp
+	if strings.TrimSpace(norm.Match) != "" {
+		matchRE, _ = regexp.Compile(norm.Match)
+	}
+
+	s := &session{
+		ctx:          runCtx,
+		client:       c,
+		req:          norm,
+		rep:          newReport(norm),
+		allowedHosts: allowedHosts,
+		matchRE:      matchRE,
+		candByURL:    map[string]int{},
+		relocByURL:   map[string]int{},
+		apiSeen:      map[string]bool{},
+		escSeen:      map[string]bool{},
+		limitSeen:    map[string]bool{},
+		sitemapURLs:  map[string]bool{},
+	}
+
+	switch norm.Mode {
+	case ModeSurface:
+		s.runSurface()
+	case ModeRelocate:
+		s.runRelocate()
+	case ModeDig:
+		s.runDig()
+	}
+
+	s.finalize()
+	return s.rep, nil
+}
+
+type session struct {
+	ctx          context.Context
+	client       *fetch.Client
+	req          Request
+	rep          Report
+	allowedHosts map[string]bool
+	matchRE      *regexp.Regexp
+
+	pagesFetched    int
+	sitemapsFetched int
+
+	candByURL   map[string]int
+	relocByURL  map[string]int
+	apiSeen     map[string]bool
+	escSeen     map[string]bool
+	limitSeen   map[string]bool
+	sitemapURLs map[string]bool
+}
+
+func (s *session) hostAllowed(host string) bool {
+	if !s.req.SameOriginEnabled() {
+		return true
+	}
+	return s.allowedHosts[strings.ToLower(strings.TrimSpace(host))]
+}
+
+func (s *session) urlAllowed(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return false
+	}
+	return s.hostAllowed(u.Host)
+}
+
+func (s *session) addLimit(lim string) {
+	if !s.limitSeen[lim] {
+		s.limitSeen[lim] = true
+		s.rep.LimitsHit = append(s.rep.LimitsHit, lim)
+	}
+}
+
+func (s *session) addEscalation(hint string) {
+	if !s.escSeen[hint] {
+		s.escSeen[hint] = true
+		s.rep.EscalationHints = append(s.rep.EscalationHints, hint)
+	}
+}
+
+func (s *session) addCandidate(c Candidate) {
+	if idx, ok := s.candByURL[c.URL]; ok {
+		// Prefer richer / higher-priority kind if discovered multiple ways.
+		if candidateKindRank(c.Kind) < candidateKindRank(s.rep.Candidates[idx].Kind) {
+			s.rep.Candidates[idx] = c
+		}
+		return
+	}
+	s.candByURL[c.URL] = len(s.rep.Candidates)
+	s.rep.Candidates = append(s.rep.Candidates, c)
+}
+
+func (s *session) addRelocation(rc RelocationCandidate) {
+	if idx, ok := s.relocByURL[rc.CandidateURL]; ok {
+		if rc.Score > s.rep.RelocationCandidates[idx].Score {
+			s.rep.RelocationCandidates[idx] = rc
+		}
+		return
+	}
+	s.relocByURL[rc.CandidateURL] = len(s.rep.RelocationCandidates)
+	s.rep.RelocationCandidates = append(s.rep.RelocationCandidates, rc)
+}
+
+func (s *session) addAPIHints(hints []APIHint) {
+	for _, h := range hints {
+		k := h.URL + "\x00" + h.SourceURL
+		if !s.apiSeen[k] {
+			s.apiSeen[k] = true
+			s.rep.APIHints = append(s.rep.APIHints, h)
+		}
+	}
+}
+
+func (s *session) probePage(rawURL string, trace bool) (fetch.FetchResult, bool, error) {
+	if s.ctx.Err() != nil {
+		s.addLimit("timeout")
+		return fetch.FetchResult{}, false, s.ctx.Err()
+	}
+	if !s.urlAllowed(rawURL) {
+		s.addLimit("off_host_skipped")
+		return fetch.FetchResult{}, false, nil
+	}
+	if s.pagesFetched >= s.req.MaxPages {
+		s.addLimit("max_pages")
+		return fetch.FetchResult{}, false, nil
+	}
+	s.pagesFetched++
+	if s.req.Driver == "chrome" {
+		body, ct, finalURL, rerr := s.client.FetchRenderedWithWait(s.ctx, rawURL, s.req.MaxBytes, s.req.BrowserPath, s.req.RenderWaitMS)
+		if rerr != nil {
+			if strings.Contains(rerr.Error(), "disallowed by robots.txt") {
+				s.pagesFetched--
+				s.addLimit("robots_disallowed")
+			}
+			return fetch.FetchResult{}, true, rerr
+		}
+		return fetch.FetchResult{
+			Body:        body,
+			ContentType: ct,
+			FinalURL:    finalURL,
+			StatusCode:  200,
+		}, true, nil
+	}
+	res, err := s.client.Probe(s.ctx, rawURL, s.req.MaxBytes, trace)
+	if err != nil {
+		if strings.Contains(err.Error(), "disallowed by robots.txt") {
+			s.pagesFetched--
+			s.addLimit("robots_disallowed")
+		}
+		return fetch.FetchResult{}, true, err
+	}
+	return res, true, nil
+}
+
+func (s *session) inspectRobotsAndSitemaps(seedURL string) {
+	rr, err := s.client.RobotsInfo(s.ctx, seedURL)
+	s.rep.Robots.Origin = rr.Origin
+	s.rep.Robots.Allowed = rr.Allowed
+	s.rep.Robots.CrawlDelayMS = rr.CrawlDelay.Milliseconds()
+	if rr.Sitemaps != nil {
+		s.rep.Robots.Sitemaps = append([]string{}, rr.Sitemaps...)
+	}
+	if err != nil {
+		s.rep.Robots.Error = err.Error()
+		return
+	}
+	if !rr.Allowed {
+		s.addLimit("robots_disallowed")
+	}
+
+	queue := append([]string{}, rr.Sitemaps...)
+	if len(queue) == 0 && rr.Origin != "" && s.req.MaxSitemaps > 0 {
+		// Probe conventional /sitemap.xml politely when robots.txt listed none.
+		queue = append(queue, rr.Origin+"/sitemap.xml")
+	}
+	seenSM := map[string]bool{}
+	for len(queue) > 0 {
+		if s.ctx.Err() != nil {
+			s.addLimit("timeout")
+			break
+		}
+		if s.sitemapsFetched >= s.req.MaxSitemaps {
+			s.addLimit("max_sitemaps")
+			break
+		}
+		smURL := queue[0]
+		queue = queue[1:]
+		if seenSM[smURL] {
+			continue
+		}
+		seenSM[smURL] = true
+		if !s.urlAllowed(smURL) {
+			s.addLimit("off_host_skipped")
+			continue
+		}
+		s.sitemapsFetched++
+		res, err := s.client.Probe(s.ctx, smURL, s.req.MaxBytes, false)
+		if err != nil || res.StatusCode < 200 || res.StatusCode >= 300 {
+			continue
+		}
+		parsed := parseSitemapXML(res.Body, 2000)
+		if len(parsed.URLs) > 0 || len(parsed.ChildSitemaps) > 0 {
+			if !containsString(s.rep.Robots.Sitemaps, smURL) {
+				s.rep.Robots.Sitemaps = append(s.rep.Robots.Sitemaps, smURL)
+			}
+			s.addCandidate(Candidate{
+				URL:                   smURL,
+				Kind:                  "sitemap",
+				RecommendedShape:      "raw",
+				DiscoveredVia:         "robots_sitemap",
+				ETagSupported:         res.ETag != "",
+				LastModifiedSupported: res.LastModified != "",
+				ContentType:           res.ContentType,
+				SHA256:                digestHex(res.Body),
+				Reason:                "XML sitemap listing publisher URLs",
+			})
+		}
+		for _, child := range parsed.ChildSitemaps {
+			if !seenSM[child] {
+				queue = append(queue, child)
+			}
+		}
+		for _, u := range parsed.URLs {
+			s.sitemapURLs[u] = true
+		}
+	}
+}
+
+func (s *session) runSurface() {
+	seed := s.req.SeedURLs[0]
+	s.inspectRobotsAndSitemaps(seed)
+	if !s.rep.Robots.Allowed && s.rep.Robots.Error == "" {
+		s.addEscalation("robots_disallowed")
+		return
+	}
+
+	res, ok, err := s.probePage(seed, true)
+	if err != nil {
+		s.rep.Error = err.Error()
+		return
+	}
+	if !ok {
+		return
+	}
+
+	s.rep.Diagnosis.InitialStatus = res.StatusCode
+	s.rep.Diagnosis.FinalURL = res.FinalURL
+	s.rep.Diagnosis.ContentType = res.ContentType
+	s.rep.Diagnosis.RedirectTrace = res.RedirectTrace
+
+	// Permanent 301/308 redirect relocation candidate.
+	s.recordPermanentRedirectCandidate(seed, res)
+
+	// Automatic relocation recovery if seed returned 404/410.
+	if res.StatusCode == 404 || res.StatusCode == 410 {
+		s.recoverRelocations(seed)
+		if len(s.rep.RelocationCandidates) > 0 {
+			s.addEscalation("review_relocation")
+		}
+		return
+	}
+
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return
+	}
+
+	if isFeedContent(res.ContentType, res.Body) {
+		s.addCandidate(Candidate{
+			URL:                   res.FinalURL,
+			Kind:                  "feed",
+			RecommendedShape:      "feed",
+			DiscoveredVia:         "seed",
+			ETagSupported:         res.ETag != "",
+			LastModifiedSupported: res.LastModified != "",
+			ContentType:           res.ContentType,
+			SHA256:                digestHex(res.Body),
+			Reason:                "Seed URL is already an RSS/Atom feed",
+		})
+		return
+	}
+
+	if strings.Contains(res.ContentType, "json") {
+		s.addCandidate(Candidate{
+			URL:                   res.FinalURL,
+			Kind:                  "page",
+			RecommendedShape:      "json",
+			DiscoveredVia:         "seed",
+			ETagSupported:         res.ETag != "",
+			LastModifiedSupported: res.LastModified != "",
+			ContentType:           res.ContentType,
+			SHA256:                digestHex(res.Body),
+			Reason:                "Seed URL returns structured JSON",
+		})
+		return
+	}
+
+	// HTML structural analysis via M2.5 pagecomp + HTML link relations.
+	doc, meta, visBytes, linkCount := s.analyzeHTML(res.Body, res.FinalURL, res.ContentType)
+	s.rep.Diagnosis.VisibleTextBytes = visBytes
+	s.rep.Diagnosis.StaticLinkCount = linkCount
+	s.rep.Diagnosis.FrameGapCount = len(doc.Frames)
+	s.rep.Diagnosis.ThinSPAShell = detectThinSPA(doc, meta, visBytes, linkCount)
+
+	hints := extractAPIHints(doc, res.Body, res.FinalURL, s.hostAllowed)
+	s.addAPIHints(hints)
+
+	// Probe discovered <link rel="alternate"> feeds within budget.
+	discoveredFeeds := 0
+	for _, alt := range meta.Alternates {
+		if !s.urlAllowed(alt.URL) {
+			continue
+		}
+		altRes, ok, aerr := s.probePage(alt.URL, false)
+		if aerr != nil || !ok || altRes.StatusCode < 200 || altRes.StatusCode >= 300 {
+			continue
+		}
+		discoveredFeeds++
+		s.addCandidate(Candidate{
+			URL:                   altRes.FinalURL,
+			Kind:                  "feed",
+			RecommendedShape:      "feed",
+			DiscoveredVia:         "link_alternate",
+			ETagSupported:         altRes.ETag != "",
+			LastModifiedSupported: altRes.LastModified != "",
+			ContentType:           altRes.ContentType,
+			SHA256:                digestHex(altRes.Body),
+			Title:                 alt.Title,
+			Reason:                "Declared HTML <link rel=\"alternate\"> feed",
+		})
+	}
+
+	// Check if seed itself is a strong links index or standard page.
+	if !s.rep.Diagnosis.ThinSPAShell {
+		kind := "page"
+		shape := "page"
+		reason := "Static HTML page suitable for boilerplate-stripped monitoring"
+		if linkCount >= 5 {
+			kind = "links_index"
+			shape = "links"
+			reason = "HTML page with structured hyperlinks suitable for chrome-invariant link monitoring"
+		}
+		s.addCandidate(Candidate{
+			URL:                   res.FinalURL,
+			Kind:                  kind,
+			RecommendedShape:      shape,
+			DiscoveredVia:         "seed",
+			ETagSupported:         res.ETag != "",
+			LastModifiedSupported: res.LastModified != "",
+			ContentType:           res.ContentType,
+			SHA256:                digestHex(res.Body),
+			Title:                 meta.Title,
+			Reason:                reason,
+		})
+	}
+
+	// Probe optional well-known machine-readable surfaces if page budget allows.
+	if s.rep.Robots.Origin != "" && s.pagesFetched+3 <= s.req.MaxPages {
+		for _, wk := range []struct {
+			path  string
+			shape string
+			desc  string
+		}{
+			{"/llms.txt", "raw", "Machine-readable llms.txt index"},
+			{"/openapi.json", "json", "OpenAPI JSON specification"},
+			{"/.well-known/security.txt", "raw", "RFC 9116 security.txt disclosure"},
+		} {
+			wkURL := s.rep.Robots.Origin + wk.path
+			wkRes, ok, werr := s.probePage(wkURL, false)
+			if werr != nil || !ok || wkRes.StatusCode < 200 || wkRes.StatusCode >= 300 || len(wkRes.Body) == 0 {
+				continue
+			}
+			// Guard against catch-all HTML 200 SPA fallback masquerading as llms.txt/openapi.json.
+			if strings.Contains(wkRes.ContentType, "html") {
+				continue
+			}
+			s.addCandidate(Candidate{
+				URL:                   wkRes.FinalURL,
+				Kind:                  "well_known",
+				RecommendedShape:      wk.shape,
+				DiscoveredVia:         "well_known_probe",
+				ETagSupported:         wkRes.ETag != "",
+				LastModifiedSupported: wkRes.LastModified != "",
+				ContentType:           wkRes.ContentType,
+				SHA256:                digestHex(wkRes.Body),
+				Reason:                wk.desc,
+			})
+		}
+	}
+
+	if s.rep.Diagnosis.ThinSPAShell {
+		if discoveredFeeds > 0 {
+			s.addEscalation("use_discovered_feed")
+			s.addEscalation("browser_xhr_optional")
+		} else if len(s.rep.APIHints) > 0 {
+			s.addEscalation("browser_xhr")
+		} else {
+			s.addEscalation("browser_render")
+		}
+	}
+	if len(doc.Frames) > 0 {
+		s.addEscalation("inspect_frames")
+	}
+	if s.req.BaselineLinks > 0 && linkCount == 0 {
+		s.recoverRelocations(seed)
+		s.addEscalation("link_collapse_detected")
+	}
+}
+
+func (s *session) runRelocate() {
+	seed := s.req.SeedURLs[0]
+	s.inspectRobotsAndSitemaps(seed)
+	if !s.rep.Robots.Allowed && s.rep.Robots.Error == "" {
+		s.addEscalation("robots_disallowed")
+		return
+	}
+
+	res, ok, err := s.probePage(seed, true)
+	if err != nil {
+		s.rep.Error = err.Error()
+		return
+	}
+	if !ok {
+		return
+	}
+
+	s.rep.Diagnosis.InitialStatus = res.StatusCode
+	s.rep.Diagnosis.FinalURL = res.FinalURL
+	s.rep.Diagnosis.ContentType = res.ContentType
+	s.rep.Diagnosis.RedirectTrace = res.RedirectTrace
+
+	s.recordPermanentRedirectCandidate(seed, res)
+
+	needRecovery := res.StatusCode == 404 || res.StatusCode == 410
+	if res.StatusCode >= 200 && res.StatusCode < 300 && (res.ContentType == "" || strings.Contains(res.ContentType, "html")) {
+		doc, meta, visBytes, linkCount := s.analyzeHTML(res.Body, res.FinalURL, res.ContentType)
+		s.rep.Diagnosis.VisibleTextBytes = visBytes
+		s.rep.Diagnosis.StaticLinkCount = linkCount
+		s.rep.Diagnosis.FrameGapCount = len(doc.Frames)
+		s.rep.Diagnosis.ThinSPAShell = detectThinSPA(doc, meta, visBytes, linkCount)
+		if s.req.BaselineLinks > 0 && linkCount == 0 {
+			needRecovery = true
+			s.addEscalation("link_collapse_detected")
+		}
+	}
+	if needRecovery || len(s.rep.RelocationCandidates) == 0 {
+		s.recoverRelocations(seed)
+	}
+	if len(s.rep.RelocationCandidates) > 0 {
+		s.addEscalation("review_relocation")
+	}
+}
+
+func (s *session) recordPermanentRedirectCandidate(seed string, res fetch.FetchResult) {
+	if res.RedirectTrace == nil || res.FinalURL == "" || res.FinalURL == seed {
+		return
+	}
+	perm := false
+	for _, h := range res.RedirectTrace.Hops {
+		if h.Status == 301 || h.Status == 308 {
+			perm = true
+			break
+		}
+	}
+	if !perm || res.StatusCode < 200 || res.StatusCode >= 300 {
+		return
+	}
+	s.addRelocation(RelocationCandidate{
+		OldURL:         seed,
+		CandidateURL:   res.FinalURL,
+		Status:         res.StatusCode,
+		Score:          100,
+		MatchSignals:   []string{"redirect_permanent"},
+		ContentType:    res.ContentType,
+		EvidenceSHA256: digestHex(res.Body),
+	})
+}
+
+func (s *session) recoverRelocations(oldURL string) {
+	ou, err := url.Parse(oldURL)
+	if err != nil {
+		return
+	}
+
+	type rawCand struct {
+		url   string
+		label string
+		via   string
+		score int
+		sigs  []string
+	}
+	best := map[string]rawCand{}
+	consider := func(candURL, label, via string) {
+		if !s.urlAllowed(candURL) || candURL == oldURL {
+			return
+		}
+		sc, sigs := scoreRelocation(oldURL, candURL, label, via)
+		if sc <= 0 {
+			return
+		}
+		if prev, ok := best[candURL]; !ok || sc > prev.score {
+			best[candURL] = rawCand{url: candURL, label: label, via: via, score: sc, sigs: sigs}
+		}
+	}
+
+	// 1. Score URLs discovered in robots.txt / sitemap XML.
+	for smURL := range s.sitemapURLs {
+		consider(smURL, "", "sitemap")
+	}
+
+	// 2. Walk parent path segments on the same origin (/a/b/old.shtml -> /a/b/ -> /a/ -> /).
+	parents := parentPaths(ou)
+	for _, pURL := range parents {
+		pRes, ok, perr := s.probePage(pURL, false)
+		if perr != nil || !ok || pRes.StatusCode < 200 || pRes.StatusCode >= 300 {
+			continue
+		}
+		if pRes.ContentType == "" || strings.Contains(pRes.ContentType, "html") {
+			meta := extractHTMLDiscoveryMeta(pRes.Body, pRes.FinalURL)
+			for _, a := range meta.Anchors {
+				consider(a.URL, a.Label, "parent_index")
+			}
+			for _, alt := range meta.Alternates {
+				consider(alt.URL, alt.Title, "link_alternate")
+			}
+		}
+	}
+
+	// Sort and verify top candidates (up to 5) to confirm live 2xx status and compute evidence sha256.
+	ranked := make([]rawCand, 0, len(best))
+	for _, rc := range best {
+		ranked = append(ranked, rc)
+	}
+	sort.Slice(ranked, func(i, j int) bool {
+		if ranked[i].score != ranked[j].score {
+			return ranked[i].score > ranked[j].score
+		}
+		return ranked[i].url < ranked[j].url
+	})
+
+	verified := 0
+	for _, rc := range ranked {
+		if verified >= 5 {
+			break
+		}
+		cRes, ok, cerr := s.probePage(rc.url, false)
+		if cerr != nil || !ok {
+			continue
+		}
+		if cRes.StatusCode < 200 || cRes.StatusCode >= 300 {
+			continue
+		}
+		verified++
+		s.addRelocation(RelocationCandidate{
+			OldURL:         oldURL,
+			CandidateURL:   cRes.FinalURL,
+			Status:         cRes.StatusCode,
+			Score:          rc.score,
+			MatchSignals:   rc.sigs,
+			ContentType:    cRes.ContentType,
+			EvidenceSHA256: digestHex(cRes.Body),
+		})
+	}
+}
+
+func parentPaths(u *url.URL) []string {
+	origin := u.Scheme + "://" + u.Host
+	cur := u.Path
+	if cur == "" || cur == "/" {
+		return []string{origin + "/"}
+	}
+	var out []string
+	seen := map[string]bool{}
+	for {
+		dir := path.Dir(strings.TrimSuffix(cur, "/"))
+		var p string
+		if dir == "." || dir == "/" {
+			p = origin + "/"
+		} else {
+			p = origin + dir + "/"
+		}
+		if !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+		if dir == "." || dir == "/" {
+			break
+		}
+		cur = dir
+	}
+	return out
+}
+
+type digItem struct {
+	url      string
+	depth    int
+	priority int // 0=seed, 1=pagination/feed, 2=main/table matched, 3=other matched, 4=main/table unmatched
+}
+
+func (s *session) runDig() {
+	s.inspectRobotsAndSitemaps(s.req.SeedURLs[0])
+
+	visited := map[string]bool{}
+	enqueued := map[string]bool{}
+	frontier := make([]digItem, 0, len(s.req.SeedURLs))
+	for _, su := range s.req.SeedURLs {
+		enqueued[su] = true
+		frontier = append(frontier, digItem{url: su, depth: 0, priority: 0})
+	}
+
+	edgeSeen := map[string]bool{}
+	addEdge := func(e GraphEdge) {
+		k := e.From + "\x00" + e.To + "\x00" + e.Kind
+		if !edgeSeen[k] {
+			edgeSeen[k] = true
+			s.rep.Edges = append(s.rep.Edges, e)
+		}
+	}
+
+	for len(frontier) > 0 {
+		// Deterministic priority pop: lowest (priority, depth, url).
+		bestIdx := 0
+		for i := 1; i < len(frontier); i++ {
+			a, b := frontier[i], frontier[bestIdx]
+			if a.priority < b.priority ||
+				(a.priority == b.priority && a.depth < b.depth) ||
+				(a.priority == b.priority && a.depth == b.depth && a.url < b.url) {
+				bestIdx = i
+			}
+		}
+		item := frontier[bestIdx]
+		frontier = append(frontier[:bestIdx], frontier[bestIdx+1:]...)
+
+		if visited[item.url] {
+			continue
+		}
+		if s.pagesFetched >= s.req.MaxPages {
+			s.addLimit("max_pages")
+			break
+		}
+		visited[item.url] = true
+
+		res, ok, err := s.probePage(item.url, item.depth == 0)
+		if err != nil {
+			if item.depth == 0 && s.rep.Error == "" && !strings.Contains(err.Error(), "disallowed by robots.txt") {
+				s.rep.Error = err.Error()
+				break
+			}
+			if s.ctx.Err() != nil {
+				break
+			}
+			continue
+		}
+		if !ok {
+			continue
+		}
+
+		if item.depth == 0 && s.rep.Diagnosis.InitialStatus == 0 {
+			s.rep.Diagnosis.InitialStatus = res.StatusCode
+			s.rep.Diagnosis.FinalURL = res.FinalURL
+			s.rep.Diagnosis.ContentType = res.ContentType
+			s.rep.Diagnosis.RedirectTrace = res.RedirectTrace
+			s.recordPermanentRedirectCandidate(item.url, res)
+		}
+		if res.FinalURL != "" && res.FinalURL != item.url {
+			addEdge(GraphEdge{From: item.url, To: res.FinalURL, Kind: "redirect"})
+		}
+
+		node := GraphNode{
+			URL:         res.FinalURL,
+			Depth:       item.depth,
+			Status:      res.StatusCode,
+			ContentType: res.ContentType,
+			Kind:        "page",
+			Matched:     s.matchesQuery(res.FinalURL, ""),
+			SHA256:      digestHex(res.Body),
+		}
+		if node.URL == "" {
+			node.URL = item.url
+		}
+
+		if res.StatusCode < 200 || res.StatusCode >= 300 {
+			node.Kind = "error"
+			s.rep.Nodes = append(s.rep.Nodes, node)
+			continue
+		}
+
+		if isFeedContent(res.ContentType, res.Body) {
+			node.Kind = "feed"
+			s.rep.Nodes = append(s.rep.Nodes, node)
+			s.addCandidate(Candidate{
+				URL:                   node.URL,
+				Kind:                  "feed",
+				RecommendedShape:      "feed",
+				DiscoveredVia:         "dig",
+				ETagSupported:         res.ETag != "",
+				LastModifiedSupported: res.LastModified != "",
+				ContentType:           res.ContentType,
+				SHA256:                node.SHA256,
+			})
+			continue
+		}
+
+		if res.ContentType != "" && !strings.Contains(res.ContentType, "html") {
+			node.Kind = "artifact"
+			s.rep.Nodes = append(s.rep.Nodes, node)
+			s.addCandidate(Candidate{
+				URL:                   node.URL,
+				Kind:                  "raw_artifact",
+				RecommendedShape:      "raw",
+				DiscoveredVia:         "dig",
+				ETagSupported:         res.ETag != "",
+				LastModifiedSupported: res.LastModified != "",
+				ContentType:           res.ContentType,
+				SHA256:                node.SHA256,
+			})
+			continue
+		}
+
+		doc, meta, visBytes, linkCount := s.analyzeHTML(res.Body, node.URL, res.ContentType)
+		node.Title = meta.Title
+		node.VisibleTextBytes = visBytes
+		node.LinkCount = linkCount
+		if s.matchesQuery(node.URL, meta.Title) {
+			node.Matched = true
+		}
+		thinSPA := detectThinSPA(doc, meta, visBytes, linkCount)
+		if item.depth == 0 {
+			s.rep.Diagnosis.VisibleTextBytes = visBytes
+			s.rep.Diagnosis.StaticLinkCount = linkCount
+			s.rep.Diagnosis.FrameGapCount = len(doc.Frames)
+			s.rep.Diagnosis.ThinSPAShell = thinSPA
+		}
+		if thinSPA {
+			s.addEscalation("browser_xhr")
+		}
+		if len(doc.Frames) > 0 {
+			s.addEscalation("inspect_frames")
+		}
+
+		hints := extractAPIHints(doc, res.Body, node.URL, s.hostAllowed)
+		s.addAPIHints(hints)
+
+		s.rep.Nodes = append(s.rep.Nodes, node)
+		if node.Matched || item.depth == 0 {
+			shape := "page"
+			kind := "page"
+			if linkCount >= 5 {
+				shape = "links"
+				kind = "links_index"
+			}
+			s.addCandidate(Candidate{
+				URL:                   node.URL,
+				Kind:                  kind,
+				RecommendedShape:      shape,
+				DiscoveredVia:         "dig",
+				ETagSupported:         res.ETag != "",
+				LastModifiedSupported: res.LastModified != "",
+				ContentType:           res.ContentType,
+				SHA256:                node.SHA256,
+				Title:                 meta.Title,
+			})
+		}
+
+		// Record alternate feeds regardless of depth.
+		for _, alt := range meta.Alternates {
+			if !s.urlAllowed(alt.URL) {
+				s.addLimit("off_host_skipped")
+				continue
+			}
+			addEdge(GraphEdge{From: node.URL, To: alt.URL, Kind: "feed_link", Label: alt.Title})
+			s.addCandidate(Candidate{
+				URL:              alt.URL,
+				Kind:             "feed",
+				RecommendedShape: "feed",
+				DiscoveredVia:    "link_alternate",
+				ContentType:      alt.Type,
+				Title:            alt.Title,
+			})
+		}
+
+		// Enqueue prioritized child links up to MaxDepth.
+		nextDepth := item.depth + 1
+		enqueue := func(target string, prio int) {
+			if visited[target] || enqueued[target] {
+				return
+			}
+			if !s.urlAllowed(target) {
+				s.addLimit("off_host_skipped")
+				return
+			}
+			if nextDepth > s.req.MaxDepth {
+				s.addLimit("max_depth")
+				return
+			}
+			enqueued[target] = true
+			frontier = append(frontier, digItem{url: target, depth: nextDepth, priority: prio})
+		}
+
+		for _, nxt := range meta.NextLinks {
+			if !s.urlAllowed(nxt) {
+				s.addLimit("off_host_skipped")
+				continue
+			}
+			addEdge(GraphEdge{From: node.URL, To: nxt, Kind: "pagination", Label: "next"})
+			enqueue(nxt, 1)
+		}
+
+		for _, a := range meta.Anchors {
+			if !s.urlAllowed(a.URL) {
+				s.addLimit("off_host_skipped")
+				continue
+			}
+			matched := s.matchesQuery(a.URL, a.Label)
+			if s.isArtifactURL(a.URL) {
+				addEdge(GraphEdge{From: node.URL, To: a.URL, Kind: "artifact_link", Label: a.Label})
+				s.addCandidate(Candidate{
+					URL:              a.URL,
+					Kind:             "raw_artifact",
+					RecommendedShape: "raw",
+					DiscoveredVia:    "dig_artifact_link",
+					Title:            a.Label,
+					Reason:           "Linked primary artifact discovered during bounded dig",
+				})
+				continue
+			}
+			// Skip boilerplate <nav>/<footer>/<aside> links during dig unless explicitly matching -match.
+			if a.Boilerplate && !matched {
+				continue
+			}
+			if s.matchRE != nil && !matched && !a.InMain && !a.InTable && !a.IsNext {
+				continue
+			}
+			addEdge(GraphEdge{From: node.URL, To: a.URL, Kind: "content_link", Label: a.Label})
+			prio := 4
+			switch {
+			case a.IsNext:
+				prio = 1
+			case (a.InMain || a.InTable) && matched:
+				prio = 2
+			case matched:
+				prio = 3
+			case a.InMain || a.InTable:
+				prio = 3
+			}
+			enqueue(a.URL, prio)
+		}
+	}
+}
+
+func (s *session) analyzeHTML(body []byte, pageURL, ct string) (pagecomp.Document, htmlDiscoveryMeta, int, int) {
+	doc, _ := pagecomp.Extract(s.ctx, pagecomp.Input{
+		Body:           body,
+		DocumentURL:    pageURL,
+		ContentType:    ct,
+		Representation: pagecomp.RepHTTPHTML,
+	}, pagecomp.DefaultOptions())
+	meta := extractHTMLDiscoveryMeta(body, pageURL)
+	vis := len(strings.TrimSpace(fetch.HTMLToText(string(body))))
+	return doc, meta, vis, len(meta.Anchors)
+}
+
+func (s *session) matchesQuery(rawURL, label string) bool {
+	if s.matchRE == nil {
+		return false
+	}
+	return s.matchRE.MatchString(rawURL) || (label != "" && s.matchRE.MatchString(label))
+}
+
+func (s *session) isArtifactURL(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	ext := strings.ToLower(path.Ext(u.Path))
+	if ext == "" {
+		return false
+	}
+	if len(s.req.ArtifactExts) > 0 {
+		for _, want := range s.req.ArtifactExts {
+			if ext == want {
+				return true
+			}
+		}
+		return false
+	}
+	switch ext {
+	case ".pdf", ".zip", ".gz", ".tgz", ".tar", ".xz", ".7z", ".csv", ".xlsx", ".docx":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *session) finalize() {
+	sort.Strings(s.rep.Robots.Sitemaps)
+	sort.Strings(s.rep.EscalationHints)
+	sort.Strings(s.rep.LimitsHit)
+	sort.Slice(s.rep.Candidates, func(i, j int) bool {
+		ri, rj := candidateKindRank(s.rep.Candidates[i].Kind), candidateKindRank(s.rep.Candidates[j].Kind)
+		if ri != rj {
+			return ri < rj
+		}
+		return s.rep.Candidates[i].URL < s.rep.Candidates[j].URL
+	})
+	sort.Slice(s.rep.RelocationCandidates, func(i, j int) bool {
+		if s.rep.RelocationCandidates[i].Score != s.rep.RelocationCandidates[j].Score {
+			return s.rep.RelocationCandidates[i].Score > s.rep.RelocationCandidates[j].Score
+		}
+		return s.rep.RelocationCandidates[i].CandidateURL < s.rep.RelocationCandidates[j].CandidateURL
+	})
+	sort.Slice(s.rep.APIHints, func(i, j int) bool {
+		if s.rep.APIHints[i].URL != s.rep.APIHints[j].URL {
+			return s.rep.APIHints[i].URL < s.rep.APIHints[j].URL
+		}
+		return s.rep.APIHints[i].SourceURL < s.rep.APIHints[j].SourceURL
+	})
+	sort.Slice(s.rep.Nodes, func(i, j int) bool {
+		if s.rep.Nodes[i].Depth != s.rep.Nodes[j].Depth {
+			return s.rep.Nodes[i].Depth < s.rep.Nodes[j].Depth
+		}
+		return s.rep.Nodes[i].URL < s.rep.Nodes[j].URL
+	})
+	sort.Slice(s.rep.Edges, func(i, j int) bool {
+		if s.rep.Edges[i].From != s.rep.Edges[j].From {
+			return s.rep.Edges[i].From < s.rep.Edges[j].From
+		}
+		if s.rep.Edges[i].To != s.rep.Edges[j].To {
+			return s.rep.Edges[i].To < s.rep.Edges[j].To
+		}
+		return s.rep.Edges[i].Kind < s.rep.Edges[j].Kind
+	})
+}
+
+func candidateKindRank(kind string) int {
+	switch kind {
+	case "feed":
+		return 0
+	case "links_index":
+		return 1
+	case "page":
+		return 2
+	case "well_known":
+		return 3
+	case "raw_artifact":
+		return 4
+	case "sitemap":
+		return 5
+	default:
+		return 6
+	}
+}
+
+func isFeedContent(ct string, body []byte) bool {
+	low := strings.ToLower(ct)
+	if strings.Contains(low, "rss") || strings.Contains(low, "atom") || strings.Contains(low, "feed+json") {
+		return true
+	}
+	head := strings.ToLower(string(body[:minInt(len(body), 512)]))
+	return strings.Contains(head, "<rss") || strings.Contains(head, "<feed")
+}
+
+func digestHex(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+func containsString(items []string, want string) bool {
+	for _, s := range items {
+		if s == want {
+			return true
+		}
+	}
+	return false
+}
