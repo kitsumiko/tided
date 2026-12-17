@@ -15,6 +15,7 @@ import (
 	"github.com/tided-io/tided/internal/discover"
 	"github.com/tided-io/tided/internal/fetch"
 	"github.com/tided-io/tided/internal/policy"
+	"github.com/tided-io/tided/internal/search"
 	"github.com/tided-io/tided/internal/store"
 )
 
@@ -23,6 +24,10 @@ import (
 var runDiscoverWorker = func(ctx context.Context, req discover.Request) (discover.Report, error) {
 	return discover.RunWorker(ctx, "", req)
 }
+
+// runSearch executes one BYOK ephemeral seed search before discovery starts.
+// Tests in package main may substitute an in-memory runner.
+var runSearch = search.Execute
 
 func discoverWorkerCommand() error {
 	raw, err := io.ReadAll(io.LimitReader(os.Stdin, 2<<20))
@@ -61,6 +66,10 @@ func runDiscoverCLITo(args []string, w io.Writer) error {
 	mode := fs.String("mode", discover.ModeSurface, "discovery mode: surface, relocate, or dig")
 	project := fs.String("project", projectDefault(), "project name (when using -module)")
 	moduleName := fs.String("module", "", "inspect or relocate a stored module by name")
+	query := fs.String("query", "", "topic/keyword query to find seed URLs via -search before discovery")
+	searchProvider := fs.String("search", "", "BYOK search provider for -query: brave, google, searxng, or external slug")
+	searchLimit := fs.Int("search-limit", search.DefaultLimit, "maximum seed URLs selected from -query search results (1..20)")
+	searchOnly := fs.Bool("search-only", false, "emit tided.search/v1 seed URLs without probing target sites")
 	jsonOut := fs.Bool("json", true, "emit canonical tided.discovery/v1 JSON")
 	emitTOML := fs.Bool("emit-toml", false, "emit reviewable tided.toml proposal (never writes disk)")
 	featuresOut := fs.Bool("features", false, "emit graphula/v1-compatible JSONL feature row")
@@ -121,8 +130,67 @@ func runDiscoverCLITo(args []string, w io.Writer) error {
 			}
 		}
 	}
+
+	qStr := strings.TrimSpace(*query)
+	provStr := strings.TrimSpace(*searchProvider)
+	if *searchOnly && qStr == "" {
+		return errors.New("-search-only requires -query and -search")
+	}
+	if provStr != "" && qStr == "" {
+		return errors.New("-search requires -query")
+	}
+	if qStr != "" && provStr == "" {
+		return errors.New("-query requires -search (want brave, google, searxng, or external slug)")
+	}
+
+	var searchSummary *discover.SearchSummary
+	if qStr != "" {
+		searchTimeout := search.DefaultTimeout
+		if timeout > 0 && timeout < searchTimeout {
+			searchTimeout = timeout
+		}
+		if searchTimeout < search.MinTimeout {
+			searchTimeout = search.MinTimeout
+		}
+		if searchTimeout > search.MaxTimeout {
+			searchTimeout = search.MaxTimeout
+		}
+		srep, err := runSearch(context.Background(), search.Request{
+			Provider:  provStr,
+			Query:     qStr,
+			Limit:     *searchLimit,
+			TimeoutMS: searchTimeout.Milliseconds(),
+		})
+		if err != nil {
+			return err
+		}
+		if *searchOnly {
+			out, err := srep.MarshalCanonical()
+			if err != nil {
+				return err
+			}
+			_, err = w.Write(out)
+			return err
+		}
+		selected := make([]string, 0, len(srep.Results))
+		for _, r := range srep.Results {
+			selected = append(selected, r.URL)
+			seeds = append(seeds, r.URL)
+		}
+		if len(seeds) == 0 {
+			return fmt.Errorf("%s search returned no valid seed URLs for query %q", srep.Provider, srep.Query)
+		}
+		searchSummary = &discover.SearchSummary{
+			Provider:        srep.Provider,
+			Query:           srep.Query,
+			CandidatesFound: len(srep.Results) + srep.FilteredOut,
+			FilteredOut:     srep.FilteredOut,
+			SeedsSelected:   selected,
+		}
+	}
+
 	if len(seeds) == 0 {
-		return errors.New("usage: tided discover [-mode surface|relocate|dig] [flags] <url>...")
+		return errors.New("usage: tided discover [-mode surface|relocate|dig] [-query Q -search brave|google|searxng|SLUG] [flags] <url>...")
 	}
 
 	so := *sameOrigin
@@ -151,6 +219,7 @@ func runDiscoverCLITo(args []string, w io.Writer) error {
 	if err != nil {
 		return err
 	}
+	rep.Search = searchSummary
 
 	if *emitTOML {
 		_, err = io.WriteString(w, rep.EmitTOML(projHint))
@@ -202,6 +271,7 @@ func reorderDiscoverArgs(args []string) []string {
 		"-emit-toml": true, "--emit-toml": true,
 		"-features": true, "--features": true,
 		"-same-origin": true, "--same-origin": true,
+		"-search-only": true, "--search-only": true,
 	}
 	var flagsPart, posPart []string
 	for i := 0; i < len(args); i++ {

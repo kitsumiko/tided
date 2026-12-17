@@ -13,6 +13,7 @@ import (
 
 	"github.com/tided-io/tided/internal/discover"
 	"github.com/tided-io/tided/internal/manifest"
+	"github.com/tided-io/tided/internal/search"
 	"github.com/tided-io/tided/internal/store"
 )
 
@@ -121,5 +122,106 @@ func TestCompiledDiscoverWorkerRejectsInvalidRequest(t *testing.T) {
 	}
 	if rep.Error == "" || !strings.Contains(rep.Error, "mode") {
 		t.Fatalf("expected handled mode error in report, got %+v", rep)
+	}
+}
+
+func TestDiscoverCLISearchQueryWiringAndFailClosed(t *testing.T) {
+	// Fail-closed flag combinations.
+	for _, bad := range [][]string{
+		{"-query", "us code"},
+		{"-search", "brave"},
+		{"-search-only"},
+	} {
+		var buf bytes.Buffer
+		if err := runDiscoverCLITo(bad, &buf); err == nil {
+			t.Fatalf("runDiscoverCLITo(%v) expected error, got nil", bad)
+		}
+	}
+
+	origSearch := runSearch
+	origWorker := runDiscoverWorker
+	t.Cleanup(func() {
+		runSearch = origSearch
+		runDiscoverWorker = origWorker
+	})
+
+	var gotSearchReq search.Request
+	runSearch = func(_ context.Context, req search.Request) (search.Response, error) {
+		gotSearchReq = req
+		return search.Response{
+			Schema:      search.SchemaVersion,
+			Provider:    search.ProviderBrave,
+			Query:       req.Query,
+			FilteredOut: 1,
+			Results: []search.Result{
+				{URL: "https://uscode.house.gov/download.html", Title: "House OLRC"},
+				{URL: "https://www.govinfo.gov/app/collection/USCODE", Title: "GovInfo"},
+			},
+		}, nil
+	}
+
+	var gotDiscoverReq discover.Request
+	runDiscoverWorker = func(_ context.Context, req discover.Request) (discover.Report, error) {
+		gotDiscoverReq = req
+		return discover.Report{
+			Schema:   discover.SchemaVersion,
+			Mode:     req.Mode,
+			SeedURLs: req.SeedURLs,
+			Driver:   req.Driver,
+			Robots:   discover.RobotsSummary{Origin: "https://uscode.house.gov", Allowed: true, Sitemaps: []string{}},
+			Candidates: []discover.Candidate{
+				{URL: "https://www.govinfo.gov/rss/uscode.xml", Kind: "feed", RecommendedShape: "feed", DiscoveredVia: "conventional_feed_probe"},
+			},
+			RelocationCandidates: []discover.RelocationCandidate{},
+			APIHints:             []discover.APIHint{},
+			EscalationHints:      []string{},
+			Nodes:                []discover.GraphNode{},
+			Edges:                []discover.GraphEdge{},
+			LimitsHit:            []string{},
+		}, nil
+	}
+
+	// 1. -search-only returns canonical tided.search/v1 JSON without invoking discover-worker.
+	var searchOnlyBuf bytes.Buffer
+	if err := runDiscoverCLITo([]string{"-query", "us code title 26", "-search", "brave", "-search-limit", "3", "-search-only"}, &searchOnlyBuf); err != nil {
+		t.Fatalf("runDiscoverCLITo -search-only: %v", err)
+	}
+	if gotSearchReq.Provider != "brave" || gotSearchReq.Limit != 3 || len(gotDiscoverReq.SeedURLs) != 0 {
+		t.Fatalf("unexpected -search-only behavior searchReq=%+v discoverReq=%+v", gotSearchReq, gotDiscoverReq)
+	}
+	if !strings.Contains(searchOnlyBuf.String(), `"schema": "tided.search/v1"`) {
+		t.Fatalf("expected tided.search/v1 output, got: %s", searchOnlyBuf.String())
+	}
+
+	// 2. Full -query -> discover -> JSON report attaches Search provenance and passes all seeds.
+	var repBuf bytes.Buffer
+	if err := runDiscoverCLITo([]string{"-query", "us code title 26", "-search", "brave"}, &repBuf); err != nil {
+		t.Fatalf("runDiscoverCLITo -query: %v", err)
+	}
+	if len(gotDiscoverReq.SeedURLs) != 2 {
+		t.Fatalf("expected 2 seed URLs from search, got %v", gotDiscoverReq.SeedURLs)
+	}
+	var rep discover.Report
+	if err := json.Unmarshal(repBuf.Bytes(), &rep); err != nil {
+		t.Fatalf("decode report: %v", err)
+	}
+	if rep.Search == nil || rep.Search.Provider != "brave" || rep.Search.CandidatesFound != 3 || rep.Search.FilteredOut != 1 || len(rep.Search.SeedsSelected) != 2 {
+		t.Fatalf("unexpected Search provenance: %+v", rep.Search)
+	}
+
+	// 3. -emit-toml derives project name cleanly from query and validates with manifest.Load.
+	var tomlBuf bytes.Buffer
+	if err := runDiscoverCLITo([]string{"-query", "US Code Title 26", "-search", "brave", "-emit-toml"}, &tomlBuf); err != nil {
+		t.Fatalf("runDiscoverCLITo -query -emit-toml: %v", err)
+	}
+	if !strings.Contains(tomlBuf.String(), `name = "us-code-title-26"`) {
+		t.Fatalf("expected project slug derived from query, got:\n%s", tomlBuf.String())
+	}
+	tomlPath := filepath.Join(t.TempDir(), "tided.toml")
+	if err := os.WriteFile(tomlPath, tomlBuf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manifest.Load(tomlPath); err != nil {
+		t.Fatalf("emitted TOML failed manifest.Load: %v", err)
 	}
 }
