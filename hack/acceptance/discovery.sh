@@ -12,6 +12,9 @@
 #      api_hints, and reports tripped ceilings in limits_hit[].
 #   4. Fail-closed missing external discovery driver and isolated custom external discovery driver
 #      verifying stripped environment ($TIDED_HOME/$HOME absent).
+#   5. BYOK ephemeral seed search (R-51): loopback Brave, Google CSE, SearXNG (200 + 403), and
+#      isolated external `tided-search-<slug>` adapter verifying snippet non-retention, SSRF/IMDS
+#      filtering, credential non-leak into discover-worker, and -query -> -emit-toml -> sync -once.
 # exit 0 = met.
 set -eu
 cd "$(dirname "$0")/../.."
@@ -109,6 +112,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 '<script>const api = "/api/v2/releases.json";</script></body></html>'
             )
             self._send(200, "text/html", body)
+        elif p.startswith("/api/brave"):
+            if self.headers.get("X-Subscription-Token") != "brave-test-tok":
+                self._send(401, "application/json", '{"error":"unauthorized"}')
+                return
+            body = (
+                '{"web":{"results":['
+                f'{{"url":"http://{host}/app/collection/USCODE","title":"USCODE Portal","description":"SNIPPET_MUST_NOT_PERSIST"}},'
+                '{"url":"http://169.254.169.254/latest/meta-data/","title":"IMDS"},'
+                f'{{"url":"http://{host}/download.html","title":"Downloads"}}'
+                ']}}'
+            )
+            self._send(200, "application/json", body)
+        elif p.startswith("/api/google"):
+            body = (
+                '{"items":['
+                f'{{"link":"http://{host}/download.html","title":"House Downloads","snippet":"GOOGLE_SNIPPET_DROP"}}'
+                ']}'
+            )
+            self._send(200, "application/json", body)
+        elif p.startswith("/api/searxng/search"):
+            body = (
+                '{"results":['
+                f'{{"url":"http://{host}/app/collection/USCODE","title":"USCODE","content":"SEARX_DROP"}}'
+                ']}'
+            )
+            self._send(200, "application/json", body)
+        elif p.startswith("/api/searxng-403/search"):
+            self._send(403, "text/plain", "json format disabled")
         else:
             self._send(404, "text/plain", "not found")
 
@@ -168,7 +199,7 @@ fi
 
 cat > "$work/fake-discover-driver.sh" <<'DRV'
 #!/bin/sh
-if [ -n "${TIDED_HOME:-}" ] || [ -n "${HOME:-}" ]; then
+if [ -n "${TIDED_HOME:-}" ] || [ -n "${HOME:-}" ] || [ -n "${TIDED_SEARCH_BRAVE_API_KEY:-}" ]; then
   echo "LEAKED_ENV" >&2
   exit 99
 fi
@@ -180,7 +211,64 @@ cat >/dev/null
 printf '{"schema":"tided.discovery/v1","mode":"surface","seed_urls":["http://127.0.0.1/"],"driver":"custom-disc","robots":{"origin":"http://127.0.0.1","allowed":true,"crawl_delay_ms":0,"sitemaps":[]},"diagnosis":{"initial_status":200},"candidates":[],"relocation_candidates":[],"api_hints":[],"escalation_hints":[],"nodes":[],"edges":[],"limits_hit":[]}\n'
 DRV
 chmod +x "$work/fake-discover-driver.sh"
-TIDED_DRIVER_CUSTOM_DISC="$work/fake-discover-driver.sh" "$T" discover -driver custom-disc "$base/download.html" > "$work/external.json"
+TIDED_SEARCH_BRAVE_API_KEY="brave-test-tok" \
+TIDED_DRIVER_CUSTOM_DISC="$work/fake-discover-driver.sh" \
+  "$T" discover -driver custom-disc "$base/download.html" > "$work/external.json"
+
+# 5. BYOK ephemeral seed search (R-51): Brave, Google CSE, SearXNG (200 + 403), and template external adapter
+# First prove local SearXNG drops 127.0.0.1 seed targets by default (without TIDED_SEARCH_ALLOW_LOCAL=1).
+if TIDED_SEARCH_SEARXNG_URL="$base/api/searxng" \
+  "$T" discover -query "us code" -search searxng -host-interval 1ms >/dev/null 2>&1; then
+  echo "FAIL: local SearXNG admitted loopback seed without TIDED_SEARCH_ALLOW_LOCAL=1" >&2
+  exit 1
+fi
+
+TIDED_SEARCH_ALLOW_LOCAL=1 \
+TIDED_SEARCH_BRAVE_API_KEY="brave-test-tok" \
+TIDED_SEARCH_BRAVE_URL="$base/api/brave" \
+  "$T" discover -query "us code title 26" -search brave -search-only > "$work/search-brave-only.json"
+
+TIDED_SEARCH_ALLOW_LOCAL=1 \
+TIDED_SEARCH_BRAVE_API_KEY="brave-test-tok" \
+TIDED_SEARCH_BRAVE_URL="$base/api/brave" \
+  "$T" discover -query "us code title 26" -search brave -host-interval 1ms > "$work/search-brave-discover.json"
+
+TIDED_SEARCH_ALLOW_LOCAL=1 \
+TIDED_SEARCH_BRAVE_API_KEY="brave-test-tok" \
+TIDED_SEARCH_BRAVE_URL="$base/api/brave" \
+  "$T" discover -query "us code title 26" -search brave -host-interval 1ms -emit-toml > "$work/search-emitted.toml"
+
+mkdir -p "$work/search-emitted-proj"
+cp "$work/search-emitted.toml" "$work/search-emitted-proj/tided.toml"
+(cd "$work/search-emitted-proj" && TIDED_HOME="$work/search-emitted-home" "$T" sync -once >/dev/null)
+
+# Prove search API key never enters discover-worker even when -query and -driver run together.
+TIDED_SEARCH_ALLOW_LOCAL=1 \
+TIDED_SEARCH_BRAVE_API_KEY="brave-test-tok" \
+TIDED_SEARCH_BRAVE_URL="$base/api/brave" \
+TIDED_DRIVER_CUSTOM_DISC="$work/fake-discover-driver.sh" \
+  "$T" discover -query "us code title 26" -search brave -driver custom-disc > "$work/search-isolated-driver.json"
+
+TIDED_SEARCH_ALLOW_LOCAL=1 \
+TIDED_SEARCH_GOOGLE_API_KEY="google-test-key" \
+TIDED_SEARCH_GOOGLE_CX="google-test-cx" \
+TIDED_SEARCH_GOOGLE_URL="$base/api/google" \
+  "$T" discover -query "us code downloads" -search google -search-only > "$work/search-google-only.json"
+
+TIDED_SEARCH_ALLOW_LOCAL=1 \
+TIDED_SEARCH_SEARXNG_URL="$base/api/searxng" \
+  "$T" discover -query "us code" -search searxng -search-only > "$work/search-searxng-only.json"
+
+if TIDED_SEARCH_SEARXNG_URL="$base/api/searxng-403" \
+  "$T" discover -query "us code" -search searxng -search-only >/dev/null 2>&1; then
+  echo "FAIL: SearXNG HTTP 403 did not fail closed" >&2
+  exit 1
+fi
+
+TIDED_SEARCH_ALLOW_LOCAL=1 \
+TIDED_SEARCH_TEMPLATE="$PWD/examples/crawler-core-template/search/template-search.sh" \
+TIDED_SEARCH_TEMPLATE_SEED_URLS="$base/download.html,http://169.254.169.254/latest/meta-data/" \
+  "$T" discover -query "us code" -search template -search-only > "$work/search-template-only.json"
 
 python3 - "$work" "$base" "$hits_file" <<'PY'
 import json, os, sys
@@ -223,7 +311,35 @@ assert any(h["url"] == base + "/api/v2/releases.json" for h in dig["api_hints"])
 ext = json.load(open(os.path.join(work, "external.json")))
 assert ext["schema"] == "tided.discovery/v1" and ext["driver"] == "custom-disc", ext
 
-print("discovery: surface, relocate, bounded dig, and isolated external driver verified")
+brave_only_raw = open(os.path.join(work, "search-brave-only.json")).read()
+assert "SNIPPET_MUST_NOT_PERSIST" not in brave_only_raw, brave_only_raw
+brave_only = json.loads(brave_only_raw)
+assert brave_only["schema"] == "tided.search/v1" and brave_only["provider"] == "brave", brave_only
+assert brave_only["filtered_out"] == 1 and len(brave_only["results"]) == 2, brave_only
+
+brave_disc = json.load(open(os.path.join(work, "search-brave-discover.json")))
+assert brave_disc["search"]["provider"] == "brave" and brave_disc["search"]["filtered_out"] == 1, brave_disc["search"]
+cand_urls = {c["url"] for c in brave_disc["candidates"]}
+assert base + "/rss/uscode.xml" in cand_urls and base + "/download.html" in cand_urls, cand_urls
+
+search_iso = json.load(open(os.path.join(work, "search-isolated-driver.json")))
+assert search_iso["search"]["provider"] == "brave" and search_iso["driver"] == "custom-disc", search_iso
+
+google_only_raw = open(os.path.join(work, "search-google-only.json")).read()
+assert "GOOGLE_SNIPPET_DROP" not in google_only_raw, google_only_raw
+google_only = json.loads(google_only_raw)
+assert google_only["provider"] == "google" and google_only["results"][0]["url"] == base + "/download.html", google_only
+
+searx_only_raw = open(os.path.join(work, "search-searxng-only.json")).read()
+assert "SEARX_DROP" not in searx_only_raw, searx_only_raw
+searx_only = json.loads(searx_only_raw)
+assert searx_only["provider"] == "searxng" and searx_only["results"][0]["url"] == base + "/app/collection/USCODE", searx_only
+
+tpl_only = json.load(open(os.path.join(work, "search-template-only.json")))
+assert tpl_only["provider"] == "template" and tpl_only["filtered_out"] == 1 and len(tpl_only["results"]) == 1, tpl_only
+assert tpl_only["results"][0]["url"] == base + "/download.html", tpl_only
+
+print("discovery: surface, relocate, bounded dig, BYOK seed search (R-51), and isolated external drivers verified")
 PY
 
 echo "M2.8: met"
