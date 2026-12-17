@@ -373,3 +373,81 @@ printf '{"schema":"tided.discovery/v1","mode":"surface","seed_urls":["https://a.
 		t.Fatalf("canonical JSON round-trip failed: err=%v rep=%+v", err, roundTrip)
 	}
 }
+
+func TestDiscoverRealWorldSitemapRelevanceSPAFeedProbeAnd404BodyRelocation(t *testing.T) {
+	c := newTestFetchClient(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host + r.URL.Path {
+		// 1. Portal with many sitemaps + thin SPA shell with NO <link rel="alternate"> (conventional /rss/<slug>.xml).
+		case "govportal.invalid/robots.txt":
+			return mkResp(200, "text/plain",
+				"User-agent: *\nAllow: /\n"+
+					"Sitemap: https://govportal.invalid/sitemap/ALPHA_sitemap_index.xml\n"+
+					"Sitemap: https://govportal.invalid/sitemap/BETA_sitemap_index.xml\n"+
+					"Sitemap: https://govportal.invalid/sitemap/USCODE_sitemap_index.xml\n", nil), nil
+		case "govportal.invalid/sitemap/USCODE_sitemap_index.xml":
+			return mkResp(200, "application/xml", `<urlset><url><loc>https://govportal.invalid/uscode/2026</loc></url></urlset>`, nil), nil
+		case "govportal.invalid/sitemap/ALPHA_sitemap_index.xml":
+			return mkResp(200, "application/xml", `<urlset><url><loc>https://govportal.invalid/alpha/1</loc></url></urlset>`, nil), nil
+		case "govportal.invalid/app/collection/USCODE":
+			return mkResp(200, "text/html", `<!doctype html><html><head><title>USCODE</title></head><body><div id="root"></div><script src="/bundle.js"></script></body></html>`, nil), nil
+		case "govportal.invalid/rss/uscode.xml":
+			return mkResp(200, "application/rss+xml", `<?xml version="1.0"?><rss version="2.0"><channel><title>USCODE</title></channel></rss>`, map[string]string{
+				"Last-Modified": "Wed, 16 Dec 2026 00:00:00 GMT",
+			}), nil
+
+		// 2. Legacy 404 whose parent dir returns 403 and root is a meta-refresh shim, while 404 body itself links /download.html.
+		case "house.invalid/robots.txt":
+			return mkResp(404, "text/plain", "", nil), nil
+		case "house.invalid/download/download.shtml":
+			return mkResp(404, "text/html", `<!doctype html><html><body><nav><a href="/download.html">Download US Code</a></nav><p>Not found</p></body></html>`, nil), nil
+		case "house.invalid/download/":
+			return mkResp(403, "text/html", "<html><body>Forbidden</body></html>", nil), nil
+		case "house.invalid/":
+			return mkResp(200, "text/html", `<html><head><meta http-equiv="refresh" content="0; url=browse.html"></head><body>moved</body></html>`, nil), nil
+		case "house.invalid/browse.html":
+			return mkResp(200, "text/html", `<html><body><a href="/download.html">Downloads</a></body></html>`, nil), nil
+		case "house.invalid/download.html":
+			return mkResp(200, "text/html", `<html><body><h1>US Code Downloads</h1></body></html>`, nil), nil
+		default:
+			return mkResp(404, "text/plain", "not found", nil), nil
+		}
+	})
+
+	// 1. With MaxSitemaps=1, seed-relevant USCODE_sitemap_index.xml MUST beat alphabetical ALPHA_sitemap_index.xml,
+	// and thin SPA shell without <link rel="alternate"> must probe conventional /rss/uscode.xml.
+	repSPA, err := ExecuteWithClient(context.Background(), c, Request{
+		Mode:        ModeSurface,
+		SeedURLs:    []string{"https://govportal.invalid/app/collection/USCODE"},
+		MaxPages:    12,
+		MaxSitemaps: 1,
+	})
+	if err != nil {
+		t.Fatalf("surface SPA real-world pattern: %v", err)
+	}
+	foundUSCodeSM := false
+	for _, cand := range repSPA.Candidates {
+		if cand.URL == "https://govportal.invalid/sitemap/USCODE_sitemap_index.xml" && cand.Kind == "sitemap" {
+			foundUSCodeSM = true
+		}
+	}
+	if !foundUSCodeSM {
+		t.Fatalf("expected seed-relevant USCODE sitemap to be prioritized over alphabetical ALPHA under MaxSitemaps=1, got %+v", repSPA.Candidates)
+	}
+	if len(repSPA.Candidates) == 0 || repSPA.Candidates[0].URL != "https://govportal.invalid/rss/uscode.xml" || repSPA.Candidates[0].RecommendedShape != "feed" {
+		t.Fatalf("expected conventional /rss/uscode.xml feed discovery on thin SPA shell, got %+v", repSPA.Candidates)
+	}
+
+	// 2. 404 relocation recovers /download.html even when /download/ is 403 and / is a meta-refresh shim.
+	rep404, err := ExecuteWithClient(context.Background(), c, Request{
+		Mode:        ModeRelocate,
+		SeedURLs:    []string{"https://house.invalid/download/download.shtml"},
+		MaxPages:    10,
+		MaxSitemaps: 1,
+	})
+	if err != nil {
+		t.Fatalf("relocate 404 real-world pattern: %v", err)
+	}
+	if len(rep404.RelocationCandidates) == 0 || rep404.RelocationCandidates[0].CandidateURL != "https://house.invalid/download.html" {
+		t.Fatalf("expected /download.html relocation recovered from 404 page & meta-refresh parent, got %+v", rep404.RelocationCandidates)
+	}
+}

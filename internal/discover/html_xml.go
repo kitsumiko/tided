@@ -509,9 +509,15 @@ func scoreRelocation(oldURL, candidateURL, anchorLabel, via string) (int, []stri
 	case "parent_index":
 		score += 6
 		signals = append(signals, "parent_index_link")
+	case "error_page_link":
+		score += 6
+		signals = append(signals, "error_page_link")
 	case "link_alternate":
 		score += 5
 		signals = append(signals, "alternate_feed")
+	case "legacy_ext_probe":
+		score += 4
+		signals = append(signals, "legacy_ext_probe")
 	}
 
 	if score > 99 {

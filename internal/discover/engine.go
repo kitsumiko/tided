@@ -225,6 +225,21 @@ func (s *session) inspectRobotsAndSitemaps(seedURL string) {
 		// Probe conventional /sitemap.xml politely when robots.txt listed none.
 		queue = append(queue, rr.Origin+"/sitemap.xml")
 	}
+	// Prioritize sitemaps whose path tokens match the seed URL (for example USCODE_sitemap_index.xml
+	// ahead of alphabetical BILLS/BUDGET sitemaps on large portals).
+	seedToks := map[string]bool{}
+	if su, perr := url.Parse(seedURL); perr == nil {
+		seedToks = splitSlugTokens(strings.Trim(su.Path, "/"))
+	}
+	if len(queue) > 1 && len(seedToks) > 0 {
+		sort.SliceStable(queue, func(i, j int) bool {
+			si, sj := sitemapRelevance(queue[i], seedToks), sitemapRelevance(queue[j], seedToks)
+			if si != sj {
+				return si > sj
+			}
+			return queue[i] < queue[j]
+		})
+	}
 	seenSM := map[string]bool{}
 	for len(queue) > 0 {
 		if s.ctx.Err() != nil {
@@ -305,7 +320,7 @@ func (s *session) runSurface() {
 
 	// Automatic relocation recovery if seed returned 404/410.
 	if res.StatusCode == 404 || res.StatusCode == 410 {
-		s.recoverRelocations(seed)
+		s.recoverRelocations(seed, res.Body)
 		if len(s.rep.RelocationCandidates) > 0 {
 			s.addEscalation("review_relocation")
 		}
@@ -381,6 +396,36 @@ func (s *session) runSurface() {
 		})
 	}
 
+	// When a thin SPA shell omits <link rel="alternate">, politely probe conventional RSS/Atom paths
+	// derived from the seed slug (strictly requiring real feed XML/JSON, rejecting SPA HTML catch-alls).
+	if s.rep.Diagnosis.ThinSPAShell && discoveredFeeds == 0 && s.rep.Robots.Origin != "" {
+		for _, candFeed := range conventionalFeedCandidates(seed, s.rep.Robots.Origin) {
+			if s.pagesFetched >= s.req.MaxPages {
+				break
+			}
+			fRes, ok, ferr := s.probePage(candFeed, false)
+			if ferr != nil || !ok || fRes.StatusCode < 200 || fRes.StatusCode >= 300 {
+				continue
+			}
+			if !isFeedContent(fRes.ContentType, fRes.Body) {
+				continue
+			}
+			discoveredFeeds++
+			s.addCandidate(Candidate{
+				URL:                   fRes.FinalURL,
+				Kind:                  "feed",
+				RecommendedShape:      "feed",
+				DiscoveredVia:         "conventional_feed_probe",
+				ETagSupported:         fRes.ETag != "",
+				LastModifiedSupported: fRes.LastModified != "",
+				ContentType:           fRes.ContentType,
+				SHA256:                digestHex(fRes.Body),
+				Reason:                "Verified conventional RSS/Atom feed for thin SPA route",
+			})
+			break
+		}
+	}
+
 	// Check if seed itself is a strong links index or standard page.
 	if !s.rep.Diagnosis.ThinSPAShell {
 		kind := "page"
@@ -453,7 +498,7 @@ func (s *session) runSurface() {
 		s.addEscalation("inspect_frames")
 	}
 	if s.req.BaselineLinks > 0 && linkCount == 0 {
-		s.recoverRelocations(seed)
+		s.recoverRelocations(seed, res.Body)
 		s.addEscalation("link_collapse_detected")
 	}
 }
@@ -495,7 +540,7 @@ func (s *session) runRelocate() {
 		}
 	}
 	if needRecovery || len(s.rep.RelocationCandidates) == 0 {
-		s.recoverRelocations(seed)
+		s.recoverRelocations(seed, res.Body)
 	}
 	if len(s.rep.RelocationCandidates) > 0 {
 		s.addEscalation("review_relocation")
@@ -527,7 +572,7 @@ func (s *session) recordPermanentRedirectCandidate(seed string, res fetch.FetchR
 	})
 }
 
-func (s *session) recoverRelocations(oldURL string) {
+func (s *session) recoverRelocations(oldURL string, seedBody []byte) {
 	ou, err := url.Parse(oldURL)
 	if err != nil {
 		return
@@ -559,20 +604,48 @@ func (s *session) recoverRelocations(oldURL string) {
 		consider(smURL, "", "sitemap")
 	}
 
-	// 2. Walk parent path segments on the same origin (/a/b/old.shtml -> /a/b/ -> /a/ -> /).
+	// 2. Inspect links inside the 404/410 HTML body itself (many real portals render live site navigation there).
+	if len(seedBody) > 0 {
+		meta404 := extractHTMLDiscoveryMeta(seedBody, oldURL)
+		for _, a := range meta404.Anchors {
+			consider(a.URL, a.Label, "error_page_link")
+		}
+		for _, alt := range meta404.Alternates {
+			consider(alt.URL, alt.Title, "link_alternate")
+		}
+	}
+
+	// 3. Consider deterministic .html stem siblings for legacy extensions (.shtml/.htm/.php/.asp/.aspx).
+	for _, leg := range legacyExtCandidates(ou) {
+		consider(leg, "", "legacy_ext_probe")
+	}
+
+	// 4. Walk parent path segments on the same origin (/a/b/old.shtml -> /a/b/ -> /a/ -> /),
+	// following a 1-hop <meta http-equiv="refresh"> shim if present on the parent page.
 	parents := parentPaths(ou)
+	inspectParent := func(body []byte, finalURL string) {
+		meta := extractHTMLDiscoveryMeta(body, finalURL)
+		for _, a := range meta.Anchors {
+			consider(a.URL, a.Label, "parent_index")
+		}
+		for _, alt := range meta.Alternates {
+			consider(alt.URL, alt.Title, "link_alternate")
+		}
+	}
 	for _, pURL := range parents {
-		pRes, ok, perr := s.probePage(pURL, false)
+		pRes, ok, perr := s.probePage(pURL, true)
 		if perr != nil || !ok || pRes.StatusCode < 200 || pRes.StatusCode >= 300 {
 			continue
 		}
 		if pRes.ContentType == "" || strings.Contains(pRes.ContentType, "html") {
-			meta := extractHTMLDiscoveryMeta(pRes.Body, pRes.FinalURL)
-			for _, a := range meta.Anchors {
-				consider(a.URL, a.Label, "parent_index")
-			}
-			for _, alt := range meta.Alternates {
-				consider(alt.URL, alt.Title, "link_alternate")
+			inspectParent(pRes.Body, pRes.FinalURL)
+			if pRes.RedirectTrace != nil && len(pRes.RedirectTrace.MetaRefreshTargets) > 0 {
+				target := pRes.RedirectTrace.MetaRefreshTargets[0].ResolvedTarget
+				if target != "" && target != pRes.FinalURL && s.urlAllowed(target) {
+					if mRes, mok, merr := s.probePage(target, false); merr == nil && mok && mRes.StatusCode >= 200 && mRes.StatusCode < 300 {
+						inspectParent(mRes.Body, mRes.FinalURL)
+					}
+				}
 			}
 		}
 	}
@@ -1023,4 +1096,62 @@ func containsString(items []string, want string) bool {
 		}
 	}
 	return false
+}
+
+func sitemapRelevance(smURL string, seedToks map[string]bool) int {
+	u, err := url.Parse(smURL)
+	if err != nil {
+		return 0
+	}
+	smToks := splitSlugTokens(strings.Trim(u.Path, "/"))
+	return tokenOverlap(smToks, seedToks)
+}
+
+func conventionalFeedCandidates(seedURL, origin string) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(p string) {
+		u := origin + p
+		if !seen[u] {
+			seen[u] = true
+			out = append(out, u)
+		}
+	}
+	if u, err := url.Parse(seedURL); err == nil {
+		base := strings.TrimSuffix(u.Path, "/")
+		if base != "" && base != "/" {
+			slug := sanitizeModuleSlug(stripKnownExt(path.Base(base)))
+			if slug != "" {
+				add("/rss/" + slug + ".xml")
+				add("/feeds/" + slug + ".xml")
+				add("/feed/" + slug + ".xml")
+			}
+		}
+	}
+	add("/rss.xml")
+	add("/feed.xml")
+	add("/atom.xml")
+	return out
+}
+
+func legacyExtCandidates(ou *url.URL) []string {
+	origin := ou.Scheme + "://" + ou.Host
+	base := path.Base(strings.TrimSuffix(ou.Path, "/"))
+	ext := strings.ToLower(path.Ext(base))
+	switch ext {
+	case ".shtml", ".htm", ".php", ".asp", ".aspx":
+	default:
+		return nil
+	}
+	stem := strings.TrimSuffix(base, path.Ext(base))
+	if stem == "" {
+		return nil
+	}
+	dir := path.Dir(ou.Path)
+	var out []string
+	if dir != "/" && dir != "." {
+		out = append(out, origin+strings.TrimSuffix(dir, "/")+"/"+stem+".html")
+	}
+	out = append(out, origin+"/"+stem+".html")
+	return out
 }
