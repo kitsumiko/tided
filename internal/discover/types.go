@@ -271,12 +271,23 @@ type GraphEdge struct {
 	Label string `json:"label,omitempty"`
 }
 
+// SearchSummary records ephemeral upstream seed-search provenance when `tided discover`
+// was seeded via `-query` and `-search` (no third-party search snippets are retained).
+type SearchSummary struct {
+	Provider        string   `json:"provider"`
+	Query           string   `json:"query"`
+	CandidatesFound int      `json:"candidates_found"`
+	FilteredOut     int      `json:"filtered_out,omitempty"`
+	SeedsSelected   []string `json:"seeds_selected"`
+}
+
 // Report is the canonical tided.discovery/v1 output document.
 type Report struct {
 	Schema               string                `json:"schema"`
 	Mode                 string                `json:"mode"`
 	SeedURLs             []string              `json:"seed_urls"`
 	Driver               string                `json:"driver"`
+	Search               *SearchSummary        `json:"search,omitempty"`
 	Robots               RobotsSummary         `json:"robots"`
 	Diagnosis            Diagnosis             `json:"diagnosis"`
 	Candidates           []Candidate           `json:"candidates"`
@@ -323,6 +334,12 @@ func (r Report) MarshalCanonical() ([]byte, error) {
 // EmitTOML synthesizes a reviewable tided.toml proposal from discovered Candidates (never writes disk).
 func (r Report) EmitTOML(projectName string) string {
 	proj := sanitizeModuleSlug(projectName)
+	if proj == "" && r.Search != nil && strings.TrimSpace(r.Search.Query) != "" {
+		proj = sanitizeModuleSlug(r.Search.Query)
+		if len(proj) > 40 {
+			proj = strings.Trim(proj[:40], "-")
+		}
+	}
 	if proj == "" {
 		if len(r.SeedURLs) > 0 {
 			if u, err := url.Parse(r.SeedURLs[0]); err == nil && u.Hostname() != "" {

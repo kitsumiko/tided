@@ -451,3 +451,50 @@ func TestDiscoverRealWorldSitemapRelevanceSPAFeedProbeAnd404BodyRelocation(t *te
 		t.Fatalf("expected /download.html relocation recovered from 404 page & meta-refresh parent, got %+v", rep404.RelocationCandidates)
 	}
 }
+
+func TestDiscoverMultiSeedSurfaceAcrossOrigins(t *testing.T) {
+	c := newTestFetchClient(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host + r.URL.Path {
+		case "alpha.invalid/robots.txt":
+			return mkResp(200, "text/plain", "User-agent: *\nAllow: /\n", nil), nil
+		case "alpha.invalid/docs":
+			html := `<!doctype html><html><head><title>Alpha Docs</title>` +
+				`<link rel="alternate" type="application/rss+xml" title="Alpha Feed" href="/feed.xml">` +
+				`</head><body><main><p>Alpha documentation content.</p></main></body></html>`
+			return mkResp(200, "text/html", html, nil), nil
+		case "alpha.invalid/feed.xml":
+			return mkResp(200, "application/rss+xml", `<?xml version="1.0"?><rss><channel><title>Alpha</title><item><title>v1</title></item></channel></rss>`, nil), nil
+		case "beta.invalid/robots.txt":
+			return mkResp(200, "text/plain", "User-agent: *\nAllow: /\n", nil), nil
+		case "beta.invalid/releases":
+			html := `<!doctype html><html><head><title>Beta Releases</title></head><body><main>` +
+				`<a href="/r1">R1</a><a href="/r2">R2</a><a href="/r3">R3</a><a href="/r4">R4</a><a href="/r5">R5</a>` +
+				`</main></body></html>`
+			return mkResp(200, "text/html", html, nil), nil
+		default:
+			return mkResp(404, "text/plain", "not found", nil), nil
+		}
+	})
+
+	rep, err := ExecuteWithClient(context.Background(), c, Request{
+		Mode:        ModeSurface,
+		SeedURLs:    []string{"https://alpha.invalid/docs", "https://beta.invalid/releases"},
+		MaxPages:    20,
+		MaxSitemaps: 2,
+	})
+	if err != nil {
+		t.Fatalf("ExecuteWithClient multi-seed: %v", err)
+	}
+	var foundAlphaFeed, foundBetaLinks bool
+	for _, cand := range rep.Candidates {
+		if cand.URL == "https://alpha.invalid/feed.xml" && cand.RecommendedShape == "feed" {
+			foundAlphaFeed = true
+		}
+		if cand.URL == "https://beta.invalid/releases" && cand.RecommendedShape == "links" {
+			foundBetaLinks = true
+		}
+	}
+	if !foundAlphaFeed || !foundBetaLinks {
+		t.Fatalf("expected candidates from BOTH origins (alphaFeed=%v betaLinks=%v), got %+v", foundAlphaFeed, foundBetaLinks, rep.Candidates)
+	}
+}

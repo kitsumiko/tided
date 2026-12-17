@@ -52,18 +52,20 @@ func ExecuteWithClient(ctx context.Context, c *fetch.Client, req Request) (Repor
 	}
 
 	s := &session{
-		ctx:          runCtx,
-		client:       c,
-		req:          norm,
-		rep:          newReport(norm),
-		allowedHosts: allowedHosts,
-		matchRE:      matchRE,
-		candByURL:    map[string]int{},
-		relocByURL:   map[string]int{},
-		apiSeen:      map[string]bool{},
-		escSeen:      map[string]bool{},
-		limitSeen:    map[string]bool{},
-		sitemapURLs:  map[string]bool{},
+		ctx:             runCtx,
+		client:          c,
+		req:             norm,
+		rep:             newReport(norm),
+		allowedHosts:    allowedHosts,
+		matchRE:         matchRE,
+		candByURL:       map[string]int{},
+		relocByURL:      map[string]int{},
+		apiSeen:         map[string]bool{},
+		escSeen:         map[string]bool{},
+		limitSeen:       map[string]bool{},
+		sitemapURLs:     map[string]bool{},
+		sitemapsProbed:  map[string]bool{},
+		wellKnownProbed: map[string]bool{},
 	}
 
 	switch norm.Mode {
@@ -90,12 +92,14 @@ type session struct {
 	pagesFetched    int
 	sitemapsFetched int
 
-	candByURL   map[string]int
-	relocByURL  map[string]int
-	apiSeen     map[string]bool
-	escSeen     map[string]bool
-	limitSeen   map[string]bool
-	sitemapURLs map[string]bool
+	candByURL       map[string]int
+	relocByURL      map[string]int
+	apiSeen         map[string]bool
+	escSeen         map[string]bool
+	limitSeen       map[string]bool
+	sitemapURLs     map[string]bool
+	sitemapsProbed  map[string]bool
+	wellKnownProbed map[string]bool
 }
 
 func (s *session) hostAllowed(host string) bool {
@@ -205,16 +209,30 @@ func (s *session) probePage(rawURL string, trace bool) (fetch.FetchResult, bool,
 }
 
 func (s *session) inspectRobotsAndSitemaps(seedURL string) {
+	_, _, _ = s.inspectRobotsAndSitemapsForSeed(seedURL, true)
+}
+
+func (s *session) inspectRobotsAndSitemapsForSeed(seedURL string, primary bool) (origin string, allowed bool, rerr error) {
 	rr, err := s.client.RobotsInfo(s.ctx, seedURL)
-	s.rep.Robots.Origin = rr.Origin
-	s.rep.Robots.Allowed = rr.Allowed
-	s.rep.Robots.CrawlDelayMS = rr.CrawlDelay.Milliseconds()
-	if rr.Sitemaps != nil {
-		s.rep.Robots.Sitemaps = append([]string{}, rr.Sitemaps...)
+	if primary {
+		s.rep.Robots.Origin = rr.Origin
+		s.rep.Robots.Allowed = rr.Allowed
+		s.rep.Robots.CrawlDelayMS = rr.CrawlDelay.Milliseconds()
+		if rr.Sitemaps != nil {
+			s.rep.Robots.Sitemaps = append([]string{}, rr.Sitemaps...)
+		}
+		if err != nil {
+			s.rep.Robots.Error = err.Error()
+		}
+	} else {
+		for _, sm := range rr.Sitemaps {
+			if !containsString(s.rep.Robots.Sitemaps, sm) {
+				s.rep.Robots.Sitemaps = append(s.rep.Robots.Sitemaps, sm)
+			}
+		}
 	}
 	if err != nil {
-		s.rep.Robots.Error = err.Error()
-		return
+		return rr.Origin, rr.Allowed, err
 	}
 	if !rr.Allowed {
 		s.addLimit("robots_disallowed")
@@ -240,7 +258,6 @@ func (s *session) inspectRobotsAndSitemaps(seedURL string) {
 			return queue[i] < queue[j]
 		})
 	}
-	seenSM := map[string]bool{}
 	for len(queue) > 0 {
 		if s.ctx.Err() != nil {
 			s.addLimit("timeout")
@@ -252,10 +269,10 @@ func (s *session) inspectRobotsAndSitemaps(seedURL string) {
 		}
 		smURL := queue[0]
 		queue = queue[1:]
-		if seenSM[smURL] {
+		if s.sitemapsProbed[smURL] {
 			continue
 		}
-		seenSM[smURL] = true
+		s.sitemapsProbed[smURL] = true
 		if !s.urlAllowed(smURL) {
 			s.addLimit("off_host_skipped")
 			continue
@@ -283,7 +300,7 @@ func (s *session) inspectRobotsAndSitemaps(seedURL string) {
 			})
 		}
 		for _, child := range parsed.ChildSitemaps {
-			if !seenSM[child] {
+			if !s.sitemapsProbed[child] {
 				queue = append(queue, child)
 			}
 		}
@@ -291,29 +308,56 @@ func (s *session) inspectRobotsAndSitemaps(seedURL string) {
 			s.sitemapURLs[u] = true
 		}
 	}
+	return rr.Origin, rr.Allowed, nil
 }
 
 func (s *session) runSurface() {
-	seed := s.req.SeedURLs[0]
-	s.inspectRobotsAndSitemaps(seed)
-	if !s.rep.Robots.Allowed && s.rep.Robots.Error == "" {
+	multi := len(s.req.SeedURLs) > 1
+	var firstErr error
+	succeeded := 0
+	for i, seed := range s.req.SeedURLs {
+		if s.ctx.Err() != nil {
+			s.addLimit("timeout")
+			break
+		}
+		if err := s.runSurfaceSeed(seed, i == 0); err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			if !multi {
+				s.rep.Error = err.Error()
+				return
+			}
+			continue
+		}
+		succeeded++
+	}
+	if multi && succeeded == 0 && firstErr != nil {
+		s.rep.Error = firstErr.Error()
+	}
+}
+
+func (s *session) runSurfaceSeed(seed string, primary bool) error {
+	seedOrigin, allowed, rerr := s.inspectRobotsAndSitemapsForSeed(seed, primary)
+	if !allowed && rerr == nil {
 		s.addEscalation("robots_disallowed")
-		return
+		return nil
 	}
 
 	res, ok, err := s.probePage(seed, true)
 	if err != nil {
-		s.rep.Error = err.Error()
-		return
+		return err
 	}
 	if !ok {
-		return
+		return nil
 	}
 
-	s.rep.Diagnosis.InitialStatus = res.StatusCode
-	s.rep.Diagnosis.FinalURL = res.FinalURL
-	s.rep.Diagnosis.ContentType = res.ContentType
-	s.rep.Diagnosis.RedirectTrace = res.RedirectTrace
+	if primary {
+		s.rep.Diagnosis.InitialStatus = res.StatusCode
+		s.rep.Diagnosis.FinalURL = res.FinalURL
+		s.rep.Diagnosis.ContentType = res.ContentType
+		s.rep.Diagnosis.RedirectTrace = res.RedirectTrace
+	}
 
 	// Permanent 301/308 redirect relocation candidate.
 	s.recordPermanentRedirectCandidate(seed, res)
@@ -324,11 +368,11 @@ func (s *session) runSurface() {
 		if len(s.rep.RelocationCandidates) > 0 {
 			s.addEscalation("review_relocation")
 		}
-		return
+		return nil
 	}
 
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return
+		return nil
 	}
 
 	if isFeedContent(res.ContentType, res.Body) {
@@ -343,7 +387,7 @@ func (s *session) runSurface() {
 			SHA256:                digestHex(res.Body),
 			Reason:                "Seed URL is already an RSS/Atom feed",
 		})
-		return
+		return nil
 	}
 
 	if strings.Contains(res.ContentType, "json") {
@@ -358,15 +402,18 @@ func (s *session) runSurface() {
 			SHA256:                digestHex(res.Body),
 			Reason:                "Seed URL returns structured JSON",
 		})
-		return
+		return nil
 	}
 
 	// HTML structural analysis via M2.5 pagecomp + HTML link relations.
 	doc, meta, visBytes, linkCount := s.analyzeHTML(res.Body, res.FinalURL, res.ContentType)
-	s.rep.Diagnosis.VisibleTextBytes = visBytes
-	s.rep.Diagnosis.StaticLinkCount = linkCount
-	s.rep.Diagnosis.FrameGapCount = len(doc.Frames)
-	s.rep.Diagnosis.ThinSPAShell = detectThinSPA(doc, meta, visBytes, linkCount)
+	thinSPA := detectThinSPA(doc, meta, visBytes, linkCount)
+	if primary {
+		s.rep.Diagnosis.VisibleTextBytes = visBytes
+		s.rep.Diagnosis.StaticLinkCount = linkCount
+		s.rep.Diagnosis.FrameGapCount = len(doc.Frames)
+		s.rep.Diagnosis.ThinSPAShell = thinSPA
+	}
 
 	hints := extractAPIHints(doc, res.Body, res.FinalURL, s.hostAllowed)
 	s.addAPIHints(hints)
@@ -398,8 +445,8 @@ func (s *session) runSurface() {
 
 	// When a thin SPA shell omits <link rel="alternate">, politely probe conventional RSS/Atom paths
 	// derived from the seed slug (strictly requiring real feed XML/JSON, rejecting SPA HTML catch-alls).
-	if s.rep.Diagnosis.ThinSPAShell && discoveredFeeds == 0 && s.rep.Robots.Origin != "" {
-		for _, candFeed := range conventionalFeedCandidates(seed, s.rep.Robots.Origin) {
+	if thinSPA && discoveredFeeds == 0 && seedOrigin != "" {
+		for _, candFeed := range conventionalFeedCandidates(seed, seedOrigin) {
 			if s.pagesFetched >= s.req.MaxPages {
 				break
 			}
@@ -427,7 +474,7 @@ func (s *session) runSurface() {
 	}
 
 	// Check if seed itself is a strong links index or standard page.
-	if !s.rep.Diagnosis.ThinSPAShell {
+	if !thinSPA {
 		kind := "page"
 		shape := "page"
 		reason := "Static HTML page suitable for boilerplate-stripped monitoring"
@@ -450,8 +497,9 @@ func (s *session) runSurface() {
 		})
 	}
 
-	// Probe optional well-known machine-readable surfaces if page budget allows.
-	if s.rep.Robots.Origin != "" && s.pagesFetched+3 <= s.req.MaxPages {
+	// Probe optional well-known machine-readable surfaces once per origin if page budget allows.
+	if seedOrigin != "" && !s.wellKnownProbed[seedOrigin] && s.pagesFetched+3 <= s.req.MaxPages {
+		s.wellKnownProbed[seedOrigin] = true
 		for _, wk := range []struct {
 			path  string
 			shape string
@@ -461,7 +509,7 @@ func (s *session) runSurface() {
 			{"/openapi.json", "json", "OpenAPI JSON specification"},
 			{"/.well-known/security.txt", "raw", "RFC 9116 security.txt disclosure"},
 		} {
-			wkURL := s.rep.Robots.Origin + wk.path
+			wkURL := seedOrigin + wk.path
 			wkRes, ok, werr := s.probePage(wkURL, false)
 			if werr != nil || !ok || wkRes.StatusCode < 200 || wkRes.StatusCode >= 300 || len(wkRes.Body) == 0 {
 				continue
@@ -484,7 +532,7 @@ func (s *session) runSurface() {
 		}
 	}
 
-	if s.rep.Diagnosis.ThinSPAShell {
+	if thinSPA {
 		if discoveredFeeds > 0 {
 			s.addEscalation("use_discovered_feed")
 			s.addEscalation("browser_xhr_optional")
@@ -497,10 +545,11 @@ func (s *session) runSurface() {
 	if len(doc.Frames) > 0 {
 		s.addEscalation("inspect_frames")
 	}
-	if s.req.BaselineLinks > 0 && linkCount == 0 {
+	if primary && s.req.BaselineLinks > 0 && linkCount == 0 {
 		s.recoverRelocations(seed, res.Body)
 		s.addEscalation("link_collapse_detected")
 	}
+	return nil
 }
 
 func (s *session) runRelocate() {
@@ -741,6 +790,9 @@ func (s *session) runDig() {
 		}
 	}
 
+	multiSeeds := len(s.req.SeedURLs) > 1
+	var firstSeedErr error
+
 	for len(frontier) > 0 {
 		// Deterministic priority pop: lowest (priority, depth, url).
 		bestIdx := 0
@@ -766,9 +818,16 @@ func (s *session) runDig() {
 
 		res, ok, err := s.probePage(item.url, item.depth == 0)
 		if err != nil {
-			if item.depth == 0 && s.rep.Error == "" && !strings.Contains(err.Error(), "disallowed by robots.txt") {
-				s.rep.Error = err.Error()
-				break
+			if item.depth == 0 && !strings.Contains(err.Error(), "disallowed by robots.txt") {
+				if !multiSeeds {
+					if s.rep.Error == "" {
+						s.rep.Error = err.Error()
+					}
+					break
+				}
+				if firstSeedErr == nil {
+					firstSeedErr = err
+				}
 			}
 			if s.ctx.Err() != nil {
 				break
@@ -969,6 +1028,9 @@ func (s *session) runDig() {
 			}
 			enqueue(a.URL, prio)
 		}
+	}
+	if multiSeeds && len(s.rep.Nodes) == 0 && firstSeedErr != nil && s.rep.Error == "" {
+		s.rep.Error = firstSeedErr.Error()
 	}
 }
 
