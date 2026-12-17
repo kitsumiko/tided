@@ -50,12 +50,17 @@ input under operator control.
 
 ```sh
 tided discover [flags] <seed-url>...
+tided discover -query "<topic>" -search brave|google|searxng|<slug> [flags]
 tided discover -project <name> -module <name> [flags]
 ```
 
 | Flag | Default | Bounds / Behavior |
 |---|---|---|
 | `-mode` | `surface` | `surface` (map authoritative endpoints), `relocate` (recover moved/404 target), `dig` (goal-directed bounded descent) |
+| `-query` | `""` | Optional topic/keyword query (`<=512` bytes) to find ephemeral seed URLs via `-search` before probing |
+| `-search` | `""` | BYOK search provider for `-query`: `brave`, `google` (`google-cse`), `searxng`, or strict external slug (`tided-search-<slug>`) |
+| `-search-limit` | `5` | Maximum validated seed URLs passed from `-query` into discovery (`1`..`20` hard ceiling) |
+| `-search-only` | `false` | Emit canonical `tided.search/v1` JSON seed list without fetching target websites |
 | `-json` | `true` | Emit canonical `tided.discovery/v1` JSON on `stdout` |
 | `-emit-toml` | `false` | Emit a ready-to-review `tided.toml` candidate block (never writes or mutates files on disk) |
 | `-max-depth` | `2` | Maximum hop depth for `-mode dig` (`0`..`5` hard ceiling) |
@@ -134,6 +139,27 @@ Designed to go past a shallow single-page scrape while remaining polite, bounded
    `-timeout`, recording every tripped ceiling explicitly in `limits_hit[]` so consumers know
    whether the map is exhaustive or bounded.
 
+### 3.4 Optional BYOK Ephemeral Seed Search (`-query` + `-search`, `tided.search/v1`)
+
+When an operator or assistant starts from a topic rather than a known URL, `-query` + `-search`
+runs a bounded pre-discovery seed lookup using the operator's own API key, a self-hosted SearXNG
+instance, or a pluggable external search adapter — then feeds ONLY validated seed URLs into
+`tided discover`:
+
+| Provider | Endpoint / Wiring | Operator Env Vars | Notes |
+|---|---|---|---|
+| `brave` | Brave Search Web API (`https://api.search.brave.com/res/v1/web/search`) | `TIDED_SEARCH_BRAVE_API_KEY` (or `BRAVE_API_KEY`) | Sends `X-Subscription-Token`; discards third-party snippets so only primary-source fetches enter TIDED |
+| `google` (`google-cse`) | Google Programmable Search JSON API (`https://www.googleapis.com/customsearch/v1`) | `TIDED_SEARCH_GOOGLE_API_KEY` (or `GOOGLE_API_KEY`) + `TIDED_SEARCH_GOOGLE_CX` (or `GOOGLE_CSE_CX`) | Single call per query (`num` capped at `10`); query-param credentials scrubbed from all transport errors |
+| `searxng` | Self-hosted SearXNG JSON API (`<url>/search?format=json`) | `TIDED_SEARCH_SEARXNG_URL`, optional `TIDED_SEARCH_SEARXNG_TOKEN` | Fails closed on missing URL or HTTP `403` (`format=json` disabled) |
+| `<slug>` | External executable (`$TIDED_SEARCH_<UPPER_SLUG>` or `tided-search-<slug>` on `PATH`) | Scoped `TIDED_SEARCH_<UPPER_SLUG>_*` only | Runs in an empty temp dir with `$TIDED_HOME`, `$HOME`, and sibling provider keys withheld (`tided.search/v1` stdin/stdout JSON) |
+
+Safety invariants on seed search:
+- **Zero HTML SERP scraping:** TIDED never drives a browser to scrape search-engine HTML pages or bypass anti-bot/CAPTCHA gates.
+- **Zero snippet retention:** third-party search snippets/descriptions are dropped immediately; only validated `http`/`https` seed URLs cross into `discover-worker` (which then probes the authoritative primary origins directly).
+- **Credential isolation:** search API keys stay strictly in the pre-discovery search step and are never passed into `discover-worker` or `fetch-worker`. Authenticated API calls refuse HTTP redirects so credentials cannot be bounced cross-origin.
+- **SSRF & URL hygiene:** non-`http(s)` schemes, userinfo URLs, cloud metadata/link-local addresses (`169.254.0.0/16`, `fe80::/10`, `metadata.google.internal`, `0.0.0.0`), and loopback/RFC 1918 IP literals (unless `TIDED_SEARCH_ALLOW_LOCAL=1` is explicitly set for local or private-network fixtures) are dropped and counted in `filtered_out`.
+- **Multi-seed probing:** `-mode surface` and `-mode dig` probe every selected seed across origins under the shared `-max-pages`, `-max-sitemaps`, and `-timeout` bounds, so one unreachable search result never aborts discovery on the remaining seeds.
+
 ## 4. Artifact Contract (`tided.discovery/v1`)
 
 ```json
@@ -193,11 +219,13 @@ snapshots reliably.
 1. **Subprocess isolation (`R-17` / `DR-002`):** all network probes run inside the isolated
    `tided fetch-worker` (or external `tided-driver-<slug>`) subprocess with stripped environment
    (`$TIDED_HOME` and `$HOME` withheld), empty temp working directory, and bounded pipes.
-2. **External discovery driver contract (`R-50` / `DR-003`):** operator-installed external drivers
-   selected via `-driver <slug>` resolve strictly via `$TIDED_DRIVER_<UPPER_SLUG>` or
+2. **External discovery & browser driver contract (`R-50` / `DR-003`):** operator-installed external
+   drivers selected via `-driver <slug>` resolve strictly via `$TIDED_DRIVER_<UPPER_SLUG>` or
    `tided-driver-<slug>` on `PATH` (never repository paths) and return the same `tided.discovery/v1`
-   JSON schema. This allows deeper browser XHR/GraphQL capture or multi-vantage discovery engines
-   to attach cleanly outside `tided-io/tided`.
+   JSON schema. This allows lightweight headless engines (including CDP-capable Rust/Zig headless
+   browsers such as OxiBrowser, Obscura, Lightpanda, or Servo/Verso, as well as Playwright/Selenium)
+   and deeper browser XHR/GraphQL capture engines to attach cleanly outside `tided-io/tided`
+   without bundling Chromium into the static Go binary.
 3. **Hop-0 conditional validator and redirect invariants:** discovery preserves TIDED's strict
    `hop == 0` conditional-GET scope, refuses `https`-to-`http` downgrades, strips all `Set-Cookie`
    values (keeping sorted names only), and enforces `robots.txt` on every hop and sitemap origin.
@@ -231,3 +259,7 @@ Offline loopback fixture tests (zero internet dependency, zero leaked processes)
 4. **External driver fail-closed & isolation:** `-driver missing-slug` fails closed with
    `errored: driver missing-slug not installed`; a fixture external discovery driver runs with
    stripped env (`$TIDED_HOME` absent) and valid `tided.discovery/v1` output.
+5. **BYOK ephemeral seed search (`R-51`):** loopback Brave, Google CSE, SearXNG (`200` + `403`),
+   and isolated external `tided-search-<slug>` adapters prove snippet non-retention, credential
+   non-leak into `discover-worker`, SSRF/metadata filtering, `-search-only` `tided.search/v1`
+   output, and end-to-end `-query` → multi-seed discovery → `-emit-toml` → `tided sync -once`.

@@ -86,9 +86,17 @@ TIDED intentionally keeps its built-in fetcher small, polite, and `CGO_ENABLED=0
 deeper browser scripting, specialized redirect/HTTP probing, or policy evaluation, wire dedicated
 open-source projects into TIDED's open contracts:
 
-- **Browser automation:** [Playwright](https://playwright.dev/) and
-  [Selenium](https://www.selenium.dev/) via `driver = "playwright"` / `driver = "selenium"`
-  speaking `fetch-worker` JSON.
+- **Browser automation & lightweight headless engines:** [Playwright](https://playwright.dev/),
+  [Selenium](https://www.selenium.dev/), and emerging lightweight Rust/Zig headless browsers
+  (for example CDP-compatible engines such as OxiBrowser, Obscura, Lightpanda, or Servo/Verso)
+  attach cleanly via `driver = "<slug>"` (`tided-driver-<slug>` speaking `fetch-worker` /
+  `discover-worker` JSON) without bundling Chromium into TIDED.
+- **BYOK seed search providers (`tided discover -query ... -search ...`):** built-in support for
+  Brave Search API (`brave`), Google Programmable Search JSON API (`google`), and self-hosted
+  SearXNG (`searxng`), plus custom adapters (`tided-search-<slug>` speaking `tided.search/v1`)
+  for Tavily, Exa, Kagi, or internal enterprise directories. See
+  [examples/crawler-core-template/search/template-search.sh](../../examples/crawler-core-template/search/template-search.sh)
+  and [docs/design/discovery.md](../design/discovery.md).
 - **HTTP & redirect inspection:** [curl](https://curl.se/) and
   [ProjectDiscovery httpx](https://github.com/projectdiscovery/httpx) for custom diagnostic
   wrappers behind a `tided-driver-<slug>` adapter.
