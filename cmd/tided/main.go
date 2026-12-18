@@ -34,9 +34,9 @@ const usage = `tided — TIDED keeper CLI and MCP server
   tided sync [-once]                                                         apply the tided.toml found from here and fetch its modules once
   tided mcp [-project P]                                                     serve the project over MCP on stdio
   tided parse [-url URL] [-representation R] [-content-type CT] [-only LIST] [-jsonl] [FILE...]  extract tided.page-components/v1 offline
-  tided discover [-mode surface|relocate|dig] [-query Q -search brave|google|searxng|SLUG] [-emit-toml] [-features] [flags] [url...]  bounded source discovery, BYOK seed search, relocation recovery, and digging
+  tided discover [-mode probe|surface|relocate|dig] [-query Q -search brave|google|searxng|SLUG] [-emit-toml] [-features] [flags] [url...]  bounded source discovery, BYOK seed search, relocation recovery, and digging
   tided features [-project P] [-module M] [-graph PATH]                       export deterministic policy feature JSONL rows (null for unobserved)
-  tided gate -graph PATH [-compare PATH] [-output ID]... [-project P] [-module M] [-bin PATH]  evaluate stored modules via an external graphula binary
+  tided gate -graph PATH [-input PATH|-] [-compare PATH] [-output ID]... [-project P] [-module M] [-bin PATH]  evaluate stored or piped feature rows via an external graphula binary
   tided upkeep register|check|status|pause|resume -manifest PATH              maintain explicitly bound references
   tided upkeep list                                                         list scheduled upkeep tasks
 

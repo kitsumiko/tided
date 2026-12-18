@@ -22,6 +22,7 @@ const (
 	// SchemaVersion identifies the canonical discovery JSON contract.
 	SchemaVersion = "tided.discovery/v1"
 
+	ModeProbe    = "probe"
 	ModeSurface  = "surface"
 	ModeRelocate = "relocate"
 	ModeDig      = "dig"
@@ -73,9 +74,9 @@ func (r Request) NormalizeAndValidate() (Request, error) {
 		mode = ModeSurface
 	}
 	switch mode {
-	case ModeSurface, ModeRelocate, ModeDig:
+	case ModeProbe, ModeSurface, ModeRelocate, ModeDig:
 	default:
-		return Request{}, fmt.Errorf("mode %q: want surface, relocate, or dig", r.Mode)
+		return Request{}, fmt.Errorf("mode %q: want probe, surface, relocate, or dig", r.Mode)
 	}
 	r.Mode = mode
 
@@ -194,10 +195,13 @@ func (r Request) NormalizeAndValidate() (Request, error) {
 	return r, nil
 }
 
-// RobotsSummary reports the primary origin's robots.txt policy and declared sitemaps.
+// RobotsSummary reports the primary origin's robots.txt policy, HTTP outcome, and declared sitemaps.
 type RobotsSummary struct {
 	Origin       string   `json:"origin"`
 	Allowed      bool     `json:"allowed"`
+	Status       int      `json:"status,omitempty"`
+	ContentType  string   `json:"content_type,omitempty"`
+	Outcome      string   `json:"outcome,omitempty"`
 	CrawlDelayMS int64    `json:"crawl_delay_ms"`
 	Sitemaps     []string `json:"sitemaps"`
 	Error        string   `json:"error,omitempty"`
@@ -427,6 +431,7 @@ func (r Report) PolicyFeatureRow(id string) policy.FeatureRow {
 		(r.Diagnosis.ContentType == "" || strings.Contains(r.Diagnosis.ContentType, "html"))
 
 	params := map[string]*string{
+		"robots_status":      nil,
 		"http_status":        nil,
 		"feed_count":         intStr(feedCount),
 		"sitemap_count":      intStr(sitemapCount),
@@ -436,6 +441,9 @@ func (r Report) PolicyFeatureRow(id string) policy.FeatureRow {
 		"frame_gap_count":    nil,
 		"visible_text_bytes": nil,
 		"static_link_count":  nil,
+	}
+	if r.Robots.Status > 0 {
+		params["robots_status"] = intStr(r.Robots.Status)
 	}
 	if r.Diagnosis.InitialStatus > 0 {
 		params["http_status"] = intStr(r.Diagnosis.InitialStatus)
@@ -459,6 +467,10 @@ func (r Report) PolicyFeatureRow(id string) policy.FeatureRow {
 	if r.Robots.Allowed {
 		robotsAllowed = "true"
 	}
+	robotsOutcome := strings.TrimSpace(r.Robots.Outcome)
+	if robotsOutcome == "" {
+		robotsOutcome = "unknown"
+	}
 
 	return policy.FeatureRow{
 		ID: id,
@@ -466,6 +478,7 @@ func (r Report) PolicyFeatureRow(id string) policy.FeatureRow {
 			"mode":           r.Mode,
 			"driver":         r.Driver,
 			"robots_allowed": robotsAllowed,
+			"robots_outcome": robotsOutcome,
 			"thin_spa_shell": thinSPA,
 		},
 		Params: params,

@@ -69,6 +69,8 @@ func ExecuteWithClient(ctx context.Context, c *fetch.Client, req Request) (Repor
 	}
 
 	switch norm.Mode {
+	case ModeProbe:
+		s.runProbe()
 	case ModeSurface:
 		s.runSurface()
 	case ModeRelocate:
@@ -217,6 +219,9 @@ func (s *session) inspectRobotsAndSitemapsForSeed(seedURL string, primary bool) 
 	if primary {
 		s.rep.Robots.Origin = rr.Origin
 		s.rep.Robots.Allowed = rr.Allowed
+		s.rep.Robots.Status = rr.StatusCode
+		s.rep.Robots.ContentType = rr.ContentType
+		s.rep.Robots.Outcome = rr.Outcome
 		s.rep.Robots.CrawlDelayMS = rr.CrawlDelay.Milliseconds()
 		if rr.Sitemaps != nil {
 			s.rep.Robots.Sitemaps = append([]string{}, rr.Sitemaps...)
@@ -231,7 +236,13 @@ func (s *session) inspectRobotsAndSitemapsForSeed(seedURL string, primary bool) 
 			}
 		}
 	}
+	if rr.Outcome == fetch.RobotsOutcomeHTMLNonRobots {
+		s.addEscalation("robots_html_challenge")
+	}
 	if err != nil {
+		if rr.Outcome == fetch.RobotsOutcomeHTTPError || rr.Outcome == fetch.RobotsOutcomeNetworkError {
+			s.addEscalation("robots_blocked_or_error")
+		}
 		return rr.Origin, rr.Allowed, err
 	}
 	if !rr.Allowed {
@@ -309,6 +320,159 @@ func (s *session) inspectRobotsAndSitemapsForSeed(seedURL string, primary bool) 
 		}
 	}
 	return rr.Origin, rr.Allowed, nil
+}
+
+// runProbe executes strictly one atomic single-URL observation (robots.txt + 1 fetch of the seed)
+// with zero automatic sitemap expansion, zero conventional feed probing, zero parent-path relocation
+// walks, and zero multi-hop digging. Designed so external agents or Graphula formula policies can
+// choose their own escalation maneuver from pure, null-honest structural signals.
+func (s *session) runProbe() {
+	seed := s.req.SeedURLs[0]
+	rr, err := s.client.RobotsInfo(s.ctx, seed)
+	s.rep.Robots.Origin = rr.Origin
+	s.rep.Robots.Allowed = rr.Allowed
+	s.rep.Robots.Status = rr.StatusCode
+	s.rep.Robots.ContentType = rr.ContentType
+	s.rep.Robots.Outcome = rr.Outcome
+	s.rep.Robots.CrawlDelayMS = rr.CrawlDelay.Milliseconds()
+	if rr.Sitemaps != nil {
+		s.rep.Robots.Sitemaps = append([]string{}, rr.Sitemaps...)
+	}
+	if err != nil {
+		s.rep.Robots.Error = err.Error()
+		s.addEscalation("robots_blocked_or_error")
+		return
+	}
+	if rr.Outcome == fetch.RobotsOutcomeHTMLNonRobots {
+		s.addEscalation("robots_html_challenge")
+	}
+	if !rr.Allowed {
+		s.addLimit("robots_disallowed")
+		s.addEscalation("robots_disallowed")
+		return
+	}
+
+	res, ok, ferr := s.probePage(seed, true)
+	if ferr != nil {
+		s.rep.Error = ferr.Error()
+		return
+	}
+	if !ok {
+		return
+	}
+
+	s.rep.Diagnosis.InitialStatus = res.StatusCode
+	s.rep.Diagnosis.FinalURL = res.FinalURL
+	s.rep.Diagnosis.ContentType = res.ContentType
+	s.rep.Diagnosis.RedirectTrace = res.RedirectTrace
+	s.recordPermanentRedirectCandidate(seed, res)
+
+	if res.StatusCode == 404 || res.StatusCode == 410 {
+		s.addEscalation("run_relocate")
+		return
+	}
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return
+	}
+
+	if isFeedContent(res.ContentType, res.Body) {
+		s.addCandidate(Candidate{
+			URL:                   res.FinalURL,
+			Kind:                  "feed",
+			RecommendedShape:      "feed",
+			DiscoveredVia:         "seed",
+			ETagSupported:         res.ETag != "",
+			LastModifiedSupported: res.LastModified != "",
+			ContentType:           res.ContentType,
+			SHA256:                digestHex(res.Body),
+			Reason:                "Seed URL is already an RSS/Atom feed",
+		})
+		return
+	}
+
+	if strings.Contains(res.ContentType, "json") {
+		s.addCandidate(Candidate{
+			URL:                   res.FinalURL,
+			Kind:                  "page",
+			RecommendedShape:      "json",
+			DiscoveredVia:         "seed",
+			ETagSupported:         res.ETag != "",
+			LastModifiedSupported: res.LastModified != "",
+			ContentType:           res.ContentType,
+			SHA256:                digestHex(res.Body),
+			Reason:                "Seed URL returns structured JSON",
+		})
+		return
+	}
+
+	doc, meta, visBytes, linkCount := s.analyzeHTML(res.Body, res.FinalURL, res.ContentType)
+	thinSPA := detectThinSPA(doc, meta, visBytes, linkCount)
+	s.rep.Diagnosis.VisibleTextBytes = visBytes
+	s.rep.Diagnosis.StaticLinkCount = linkCount
+	s.rep.Diagnosis.FrameGapCount = len(doc.Frames)
+	s.rep.Diagnosis.ThinSPAShell = thinSPA
+
+	hints := extractAPIHints(doc, res.Body, res.FinalURL, s.hostAllowed)
+	s.addAPIHints(hints)
+
+	// Record declared <link rel="alternate"> feeds without issuing additional network fetches.
+	declaredFeeds := 0
+	for _, alt := range meta.Alternates {
+		if !s.urlAllowed(alt.URL) {
+			continue
+		}
+		declaredFeeds++
+		s.addCandidate(Candidate{
+			URL:              alt.URL,
+			Kind:             "feed",
+			RecommendedShape: "feed",
+			DiscoveredVia:    "link_alternate_declared",
+			ContentType:      alt.Type,
+			Title:            alt.Title,
+			Reason:           "Declared HTML <link rel=\"alternate\"> feed (not yet fetched in atomic probe mode)",
+		})
+	}
+
+	if !thinSPA {
+		kind := "page"
+		shape := "page"
+		reason := "Static HTML page suitable for boilerplate-stripped monitoring"
+		if linkCount >= 5 {
+			kind = "links_index"
+			shape = "links"
+			reason = "HTML page with structured hyperlinks suitable for chrome-invariant link monitoring"
+		}
+		s.addCandidate(Candidate{
+			URL:                   res.FinalURL,
+			Kind:                  kind,
+			RecommendedShape:      shape,
+			DiscoveredVia:         "seed",
+			ETagSupported:         res.ETag != "",
+			LastModifiedSupported: res.LastModified != "",
+			ContentType:           res.ContentType,
+			SHA256:                digestHex(res.Body),
+			Title:                 meta.Title,
+			Reason:                reason,
+		})
+	}
+
+	if thinSPA {
+		if declaredFeeds > 0 {
+			s.addEscalation("use_discovered_feed")
+		} else if len(s.rep.Robots.Sitemaps) > 0 {
+			s.addEscalation("run_surface")
+		} else if len(s.rep.APIHints) > 0 {
+			s.addEscalation("browser_xhr")
+		} else {
+			s.addEscalation("browser_render")
+		}
+	}
+	if len(doc.Frames) > 0 {
+		s.addEscalation("inspect_frames")
+	}
+	if s.req.BaselineLinks > 0 && linkCount == 0 {
+		s.addEscalation("link_collapse_detected")
+	}
 }
 
 func (s *session) runSurface() {

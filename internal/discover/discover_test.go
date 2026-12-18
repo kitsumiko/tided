@@ -498,3 +498,90 @@ func TestDiscoverMultiSeedSurfaceAcrossOrigins(t *testing.T) {
 		t.Fatalf("expected candidates from BOTH origins (alphaFeed=%v betaLinks=%v), got %+v", foundAlphaFeed, foundBetaLinks, rep.Candidates)
 	}
 }
+
+func TestDiscoverProbeAtomicAndRobotsOutcomes(t *testing.T) {
+	hits := map[string]int{}
+	c := newTestFetchClient(func(r *http.Request) (*http.Response, error) {
+		key := r.URL.Host + r.URL.Path
+		hits[key]++
+		switch key {
+		case "atomic.invalid/robots.txt":
+			return mkResp(200, "text/plain", "User-agent: *\nAllow: /\nSitemap: https://atomic.invalid/sitemap.xml\n", nil), nil
+		case "atomic.invalid/app/USCODE":
+			html := `<!doctype html><html><head><link rel="alternate" type="application/rss+xml" href="/rss/uscode.xml"></head><body><div id="root"></div><script>fetch("/api/v1/items.json");</script></body></html>`
+			return mkResp(200, "text/html", html, nil), nil
+		case "waf.invalid/robots.txt":
+			return mkResp(200, "text/html", `<!doctype html><html><body>Just a moment...</body></html>`, nil), nil
+		case "waf.invalid/page":
+			return mkResp(200, "text/html", `<!doctype html><html><body><main><p>hello</p></main></body></html>`, nil), nil
+		case "blocked.invalid/robots.txt":
+			return mkResp(403, "text/html", `<html><body>403 Forbidden</body></html>`, nil), nil
+		case "disallow.invalid/robots.txt":
+			return mkResp(200, "text/plain", "User-agent: *\nDisallow: /\n", nil), nil
+		default:
+			return mkResp(404, "text/plain", "not found", nil), nil
+		}
+	})
+
+	// 1. Atomic probe MUST NOT fetch sitemap.xml or /rss/uscode.xml (strictly 1 robots + 1 seed GET).
+	rep, err := ExecuteWithClient(context.Background(), c, Request{
+		Mode:     ModeProbe,
+		SeedURLs: []string{"https://atomic.invalid/app/USCODE"},
+	})
+	if err != nil {
+		t.Fatalf("probe atomic: %v", err)
+	}
+	if hits["atomic.invalid/sitemap.xml"] != 0 || hits["atomic.invalid/rss/uscode.xml"] != 0 {
+		t.Fatalf("atomic probe performed extra fetches: %+v", hits)
+	}
+	if rep.Robots.Outcome != fetch.RobotsOutcomeExplicitAllow || rep.Robots.Status != 200 {
+		t.Fatalf("unexpected robots telemetry: %+v", rep.Robots)
+	}
+	if len(rep.Robots.Sitemaps) != 1 || len(rep.Candidates) != 1 || rep.Candidates[0].DiscoveredVia != "link_alternate_declared" {
+		t.Fatalf("expected declared sitemap + declared feed without fetching them, got robots=%+v cands=%+v", rep.Robots, rep.Candidates)
+	}
+
+	// 2. HTML WAF challenge returned on /robots.txt classifies as html_non_robots (never explicit_allow).
+	repWAF, err := ExecuteWithClient(context.Background(), c, Request{
+		Mode:     ModeProbe,
+		SeedURLs: []string{"https://waf.invalid/page"},
+	})
+	if err != nil {
+		t.Fatalf("probe waf: %v", err)
+	}
+	if repWAF.Robots.Outcome != fetch.RobotsOutcomeHTMLNonRobots || !containsString(repWAF.EscalationHints, "robots_html_challenge") {
+		t.Fatalf("expected html_non_robots + robots_html_challenge, got robots=%+v hints=%v", repWAF.Robots, repWAF.EscalationHints)
+	}
+	wafFeat := repWAF.PolicyFeatureRow("")
+	if wafFeat.Circumstances["robots_outcome"] != fetch.RobotsOutcomeHTMLNonRobots {
+		t.Fatalf("expected robots_outcome=html_non_robots in feature row, got %+v", wafFeat.Circumstances)
+	}
+
+	// 3. HTTP 403 on /robots.txt classifies as http_error with robots_status="403" and http_status=nil.
+	rep403, err := ExecuteWithClient(context.Background(), c, Request{
+		Mode:     ModeProbe,
+		SeedURLs: []string{"https://blocked.invalid/page"},
+	})
+	if err != nil {
+		t.Fatalf("probe 403: %v", err)
+	}
+	if rep403.Robots.Outcome != fetch.RobotsOutcomeHTTPError || rep403.Robots.Status != 403 || hits["blocked.invalid/page"] != 0 {
+		t.Fatalf("expected http_error 403 with zero target fetch, got robots=%+v hits=%+v", rep403.Robots, hits)
+	}
+	feat403 := rep403.PolicyFeatureRow("")
+	if feat403.Params["robots_status"] == nil || *feat403.Params["robots_status"] != "403" || feat403.Params["http_status"] != nil {
+		t.Fatalf("expected robots_status=403 and http_status=null, got %+v", feat403.Params)
+	}
+
+	// 4. Explicit Disallow classifies as explicit_disallow (distinct from http_error).
+	repDis, err := ExecuteWithClient(context.Background(), c, Request{
+		Mode:     ModeProbe,
+		SeedURLs: []string{"https://disallow.invalid/page"},
+	})
+	if err != nil {
+		t.Fatalf("probe disallow: %v", err)
+	}
+	if repDis.Robots.Outcome != fetch.RobotsOutcomeExplicitDisallow || repDis.Robots.Allowed {
+		t.Fatalf("expected explicit_disallow, got %+v", repDis.Robots)
+	}
+}

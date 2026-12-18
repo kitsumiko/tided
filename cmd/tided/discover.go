@@ -63,7 +63,7 @@ func runDiscoverCLITo(args []string, w io.Writer) error {
 	fs := flag.NewFlagSet("discover", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 
-	mode := fs.String("mode", discover.ModeSurface, "discovery mode: surface, relocate, or dig")
+	mode := fs.String("mode", discover.ModeSurface, "discovery mode: probe, surface, relocate, or dig")
 	project := fs.String("project", projectDefault(), "project name (when using -module)")
 	moduleName := fs.String("module", "", "inspect or relocate a stored module by name")
 	query := fs.String("query", "", "topic/keyword query to find seed URLs via -search before discovery")
@@ -190,7 +190,7 @@ func runDiscoverCLITo(args []string, w io.Writer) error {
 	}
 
 	if len(seeds) == 0 {
-		return errors.New("usage: tided discover [-mode surface|relocate|dig] [-query Q -search brave|google|searxng|SLUG] [flags] <url>...")
+		return errors.New("usage: tided discover [-mode probe|surface|relocate|dig] [-query Q -search brave|google|searxng|SLUG] [flags] <url>...")
 	}
 
 	so := *sameOrigin
