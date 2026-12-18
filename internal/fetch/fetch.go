@@ -46,9 +46,23 @@ var (
 	reLines  = regexp.MustCompile(`\n{3,}`)
 )
 
+// RobotsOutcome constants classify what /robots.txt actually returned so downstream discovery
+// and formula policy gates can distinguish explicit Disallow from WAF challenges or HTTP errors.
+const (
+	RobotsOutcomeExplicitAllow    = "explicit_allow"
+	RobotsOutcomeExplicitDisallow = "explicit_disallow"
+	RobotsOutcomeAbsent           = "absent"
+	RobotsOutcomeHTMLNonRobots    = "html_non_robots"
+	RobotsOutcomeHTTPError        = "http_error"
+	RobotsOutcomeNetworkError     = "network_error"
+)
+
 type robotsEntry struct {
-	rules     string
-	fetchedAt time.Time
+	rules         string
+	status        int
+	contentType   string
+	htmlNonRobots bool
+	fetchedAt     time.Time
 }
 
 // Client fetches HTTP(S) sources with robots.txt enforcement, per-origin politeness,
@@ -297,13 +311,28 @@ func (c *Client) doOnce(ctx context.Context, u *url.URL, maxBytes int, etag, las
 
 // RobotsReport summarizes the evaluated robots.txt policy and declared Sitemap URLs for one target.
 type RobotsReport struct {
-	Origin     string
-	Allowed    bool
-	CrawlDelay time.Duration
-	Sitemaps   []string
+	Origin      string
+	Allowed     bool
+	StatusCode  int
+	ContentType string
+	Outcome     string
+	CrawlDelay  time.Duration
+	Sitemaps    []string
 }
 
-func (c *Client) ensureRobotsRules(ctx context.Context, origin string) (string, error) {
+func normalizeCT(ct string) string {
+	return strings.ToLower(strings.TrimSpace(strings.SplitN(ct, ";", 2)[0]))
+}
+
+func isHTMLRobotsBody(ct string, body []byte) bool {
+	if strings.Contains(strings.ToLower(ct), "html") {
+		return true
+	}
+	trimmed := strings.ToLower(strings.TrimSpace(string(body)))
+	return strings.HasPrefix(trimmed, "<!doctype html") || strings.HasPrefix(trimmed, "<html")
+}
+
+func (c *Client) ensureRobotsEntry(ctx context.Context, origin string) (robotsEntry, error) {
 	c.mu.Lock()
 	c.initMapsLocked()
 	entry, ok := c.rules[origin]
@@ -311,38 +340,53 @@ func (c *Client) ensureRobotsRules(ctx context.Context, origin string) (string, 
 	c.mu.Unlock()
 
 	if fresh {
-		return entry.rules, nil
+		return entry, nil
 	}
 	robotsURL, err := parseWebURL(origin + "/robots.txt")
 	if err != nil {
-		return "", fmt.Errorf("robots check: %w", err)
+		return robotsEntry{}, fmt.Errorf("robots check: %w", err)
 	}
-	fetchedRules, err := c.fetchRobots(ctx, robotsURL)
+	fetchedEntry, err := c.fetchRobots(ctx, robotsURL)
 	if err != nil {
-		return "", err
+		return fetchedEntry, err
 	}
+	fetchedEntry.fetchedAt = c.now()
 	c.mu.Lock()
 	c.initMapsLocked()
-	c.rules[origin] = robotsEntry{rules: fetchedRules, fetchedAt: c.now()}
+	c.rules[origin] = fetchedEntry
 	c.mu.Unlock()
-	return fetchedRules, nil
+	return fetchedEntry, nil
 }
 
 // RobotsInfo fetches (or reuses cached) robots.txt for rawURL's origin, applies Crawl-delay
-// limits fail-closed, and returns allow status, effective delay, and declared Sitemap URLs.
+// limits fail-closed, and returns allow status, HTTP status/outcome, effective delay, and declared Sitemap URLs.
 func (c *Client) RobotsInfo(ctx context.Context, rawURL string) (RobotsReport, error) {
 	u, err := parseWebURL(rawURL)
 	if err != nil {
-		return RobotsReport{}, err
+		return RobotsReport{Outcome: RobotsOutcomeNetworkError}, err
 	}
 	origin := originOf(u)
-	rules, err := c.ensureRobotsRules(ctx, origin)
+	entry, err := c.ensureRobotsEntry(ctx, origin)
 	if err != nil {
-		return RobotsReport{Origin: origin}, err
+		outcome := RobotsOutcomeNetworkError
+		if entry.status > 0 {
+			outcome = RobotsOutcomeHTTPError
+		}
+		return RobotsReport{
+			Origin:      origin,
+			StatusCode:  entry.status,
+			ContentType: entry.contentType,
+			Outcome:     outcome,
+		}, err
 	}
-	allowed, delay := robots.Policy(rules, u.EscapedPath(), u.RawQuery)
+	allowed, delay := robots.Policy(entry.rules, u.EscapedPath(), u.RawQuery)
 	if delay > c.maxCrawlDelay() {
-		return RobotsReport{Origin: origin}, fmt.Errorf("%s: robots crawl-delay (%s) exceeds limit (%s)", u.String(), delay, c.maxCrawlDelay())
+		return RobotsReport{
+			Origin:      origin,
+			StatusCode:  entry.status,
+			ContentType: entry.contentType,
+			Outcome:     RobotsOutcomeExplicitDisallow,
+		}, fmt.Errorf("%s: robots crawl-delay (%s) exceeds limit (%s)", u.String(), delay, c.maxCrawlDelay())
 	}
 	c.mu.Lock()
 	c.initMapsLocked()
@@ -352,22 +396,39 @@ func (c *Client) RobotsInfo(ctx context.Context, rawURL string) (RobotsReport, e
 		delete(c.delays, origin)
 	}
 	c.mu.Unlock()
+
+	outcome := RobotsOutcomeExplicitAllow
+	switch {
+	case entry.status == http.StatusNotFound || entry.status == http.StatusGone:
+		outcome = RobotsOutcomeAbsent
+	case entry.htmlNonRobots:
+		outcome = RobotsOutcomeHTMLNonRobots
+	case !allowed:
+		outcome = RobotsOutcomeExplicitDisallow
+	}
+	var sitemaps []string
+	if !entry.htmlNonRobots {
+		sitemaps = robots.Sitemaps(entry.rules)
+	}
 	return RobotsReport{
-		Origin:     origin,
-		Allowed:    allowed,
-		CrawlDelay: delay,
-		Sitemaps:   robots.Sitemaps(rules),
+		Origin:      origin,
+		Allowed:     allowed,
+		StatusCode:  entry.status,
+		ContentType: entry.contentType,
+		Outcome:     outcome,
+		CrawlDelay:  delay,
+		Sitemaps:    sitemaps,
 	}, nil
 }
 
 func (c *Client) checkRobots(ctx context.Context, target *url.URL) error {
 	origin := originOf(target)
-	rules, err := c.ensureRobotsRules(ctx, origin)
+	entry, err := c.ensureRobotsEntry(ctx, origin)
 	if err != nil {
 		return err
 	}
 
-	allowed, delay := robots.Policy(rules, target.EscapedPath(), target.RawQuery)
+	allowed, delay := robots.Policy(entry.rules, target.EscapedPath(), target.RawQuery)
 	if !allowed {
 		return fmt.Errorf("%s: disallowed by robots.txt", target.String())
 	}
@@ -385,47 +446,57 @@ func (c *Client) checkRobots(ctx context.Context, target *url.URL) error {
 	return nil
 }
 
-func (c *Client) fetchRobots(ctx context.Context, start *url.URL) (string, error) {
+func (c *Client) fetchRobots(ctx context.Context, start *url.URL) (robotsEntry, error) {
 	u := start
 	seen := map[string]bool{}
 	for hop := 0; hop <= 3; hop++ {
 		if seen[u.String()] {
-			return "", fmt.Errorf("robots check: redirect loop at %s", u.String())
+			return robotsEntry{}, fmt.Errorf("robots check: redirect loop at %s", u.String())
 		}
 		seen[u.String()] = true
 		body, status, hdr, err := c.doOnce(ctx, u, maxRobotsBytes, "", "")
 		if err != nil {
-			return "", fmt.Errorf("robots check: %w", err)
+			return robotsEntry{status: status}, fmt.Errorf("robots check: %w", err)
+		}
+		ct := ""
+		if hdr != nil {
+			ct = normalizeCT(hdr.Get("Content-Type"))
 		}
 		if status >= 300 && status < 400 {
 			loc := strings.TrimSpace(hdr.Get("Location"))
 			if loc == "" {
-				return "", fmt.Errorf("robots check: redirect missing Location header")
+				return robotsEntry{status: status, contentType: ct}, fmt.Errorf("robots check: redirect missing Location header")
 			}
 			next, err := u.Parse(loc)
 			if err != nil {
-				return "", fmt.Errorf("robots check: invalid redirect: %w", err)
+				return robotsEntry{status: status, contentType: ct}, fmt.Errorf("robots check: invalid redirect: %w", err)
 			}
 			next, err = parseWebURL(next.String())
 			if err != nil {
-				return "", fmt.Errorf("robots check: %w", err)
+				return robotsEntry{status: status, contentType: ct}, fmt.Errorf("robots check: %w", err)
 			}
 			if u.Scheme == "https" && next.Scheme != "https" {
-				return "", fmt.Errorf("robots check: refused https-to-http redirect")
+				return robotsEntry{status: status, contentType: ct}, fmt.Errorf("robots check: refused https-to-http redirect")
 			}
 			u = next
 			continue
 		}
 		switch {
 		case status == http.StatusNotFound || status == http.StatusGone:
-			return "", nil
+			return robotsEntry{rules: "", status: status, contentType: ct}, nil
 		case status >= 200 && status < 300:
-			return string(body), nil
+			isHTML := isHTMLRobotsBody(ct, body)
+			rules := string(body)
+			if isHTML {
+				// Do not parse HTML challenge/SPA fallback pages as robots.txt directives.
+				rules = ""
+			}
+			return robotsEntry{rules: rules, status: status, contentType: ct, htmlNonRobots: isHTML}, nil
 		default:
-			return "", fmt.Errorf("robots check: %s returned status %d", u.String(), status)
+			return robotsEntry{status: status, contentType: ct}, fmt.Errorf("robots check: %s returned status %d", u.String(), status)
 		}
 	}
-	return "", errors.New("robots check: redirect limit reached")
+	return robotsEntry{}, errors.New("robots check: redirect limit reached")
 }
 
 // FetchConditional retrieves rawURL while enforcing robots.txt, per-origin politeness,
