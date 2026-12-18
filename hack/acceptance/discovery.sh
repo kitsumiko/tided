@@ -15,6 +15,8 @@
 #   5. BYOK ephemeral seed search (R-51): loopback Brave, Google CSE, SearXNG (200 + 403), and
 #      isolated external `tided-search-<slug>` adapter verifying snippet non-retention, SSRF/IMDS
 #      filtering, credential non-leak into discover-worker, and -query -> -emit-toml -> sync -once.
+#   6. Atomic `-mode probe` (strictly 1 robots + 1 target GET, zero sitemap/feed fetches) and
+#      stateless `tided gate -input -` piping against `examples/policy-gate/discovery-escalation.graphula.json`.
 # exit 0 = met.
 set -eu
 cd "$(dirname "$0")/../.."
@@ -270,6 +272,22 @@ TIDED_SEARCH_TEMPLATE="$PWD/examples/crawler-core-template/search/template-searc
 TIDED_SEARCH_TEMPLATE_SEED_URLS="$base/download.html,http://169.254.169.254/latest/meta-data/" \
   "$T" discover -query "us code" -search template -search-only > "$work/search-template-only.json"
 
+# 6. Atomic -mode probe (strictly 1 robots + 1 target GET) and stateless Graphula piping
+: > "$hits_file"
+"$T" discover -mode probe -host-interval 1ms "$base/app/collection/USCODE" > "$work/probe-spa.json"
+cp "$hits_file" "$work/probe-hits.log"
+"$T" discover -mode probe -host-interval 1ms -features "$base/download/download.shtml" > "$work/probe-404.features.jsonl"
+
+if [ -n "${TIDED_REAL_GRAPHULA_BIN:-}" ] && [ -x "${TIDED_REAL_GRAPHULA_BIN:-}" ]; then
+  "$T" gate -input "$work/probe-404.features.jsonl" \
+    -graph "$PWD/examples/policy-gate/discovery-escalation.graphula.json" \
+    -bin "$TIDED_REAL_GRAPHULA_BIN" -output action > "$work/probe-404.gate.json"
+  "$T" discover -mode probe -host-interval 1ms -features "$base/app/collection/USCODE" \
+    | "$T" gate -input - \
+      -graph "$PWD/examples/policy-gate/discovery-escalation.graphula.json" \
+      -bin "$TIDED_REAL_GRAPHULA_BIN" -output action > "$work/probe-spa.gate.json"
+fi
+
 python3 - "$work" "$base" "$hits_file" <<'PY'
 import json, os, sys
 
@@ -339,7 +357,21 @@ tpl_only = json.load(open(os.path.join(work, "search-template-only.json")))
 assert tpl_only["provider"] == "template" and tpl_only["filtered_out"] == 1 and len(tpl_only["results"]) == 1, tpl_only
 assert tpl_only["results"][0]["url"] == base + "/download.html", tpl_only
 
-print("discovery: surface, relocate, bounded dig, BYOK seed search (R-51), and isolated external drivers verified")
+probe_spa = json.load(open(os.path.join(work, "probe-spa.json")))
+probe_hits = [line.strip() for line in open(os.path.join(work, "probe-hits.log")).read().splitlines() if line.strip()]
+assert probe_spa["mode"] == "probe" and probe_spa["robots"]["outcome"] == "explicit_allow", probe_spa["robots"]
+assert "/sitemap_index.xml" not in probe_hits and "/rss/uscode.xml" not in probe_hits, probe_hits
+assert probe_hits == ["/robots.txt", "/app/collection/USCODE"], probe_hits
+
+p404_gate_path = os.path.join(work, "probe-404.gate.json")
+if os.path.exists(p404_gate_path):
+    g404 = json.load(open(p404_gate_path))
+    assert g404["items"][0]["outputs"]["action"]["sym"] == "run_relocate", g404
+    gspa = json.load(open(os.path.join(work, "probe-spa.gate.json")))
+    assert gspa["items"][0]["outputs"]["action"]["sym"] == "adopt_feed", gspa
+    print("discovery: real graphula probe->gate escalation verified")
+
+print("discovery: atomic probe, surface, relocate, bounded dig, BYOK seed search (R-51), and isolated external drivers verified")
 PY
 
 echo "M2.8: met"
