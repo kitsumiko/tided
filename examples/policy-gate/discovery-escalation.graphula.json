@@ -1,0 +1,199 @@
+{
+  "schema": "graphula/v1",
+  "id": "tided-discovery-escalation-v1",
+  "title": "TIDED Discovery Escalation & Self-Heal Routing Policy (v1)",
+  "description": "Deterministic 3-valued formulaic routing over `tided discover -mode probe -features` JSONL rows. Distinguishes explicit robots.txt Disallow from WAF/HTML challenges, routes 404/410 to self-heal relocation, prefers feeds/sitemaps over browsers (surface-down), and escalates thin SPAs to external XHR/CDP drivers only when needed.",
+  "domain": "tided-discovery-escalation",
+  "params": [
+    { "name": "robots_status", "unit": "status", "min": "0", "max": "599", "default": "200" },
+    { "name": "http_status", "unit": "status", "min": "0", "max": "599", "default": "200" },
+    { "name": "feed_count", "unit": "feeds", "min": "0", "max": "1000", "default": "0" },
+    { "name": "sitemap_count", "unit": "sitemaps", "min": "0", "max": "1000", "default": "0" },
+    { "name": "js_api_hint_count", "unit": "hints", "min": "0", "max": "1000", "default": "0" },
+    { "name": "frame_gap_count", "unit": "frames", "min": "0", "max": "1000", "default": "0" },
+    { "name": "static_link_count", "unit": "links", "min": "0", "max": "100000", "default": "0" }
+  ],
+  "circumstances": [
+    {
+      "name": "robots_outcome",
+      "values": ["explicit_allow", "explicit_disallow", "absent", "html_non_robots", "http_error", "network_error", "unknown"],
+      "default": "unknown"
+    },
+    {
+      "name": "thin_spa_shell",
+      "values": ["false", "true", "unknown"],
+      "default": "unknown"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "action",
+      "description": "Ordered deterministic discovery maneuver selection preserving honest 3-valued null boundaries",
+      "citations": ["tided.discovery/v1#escalation-policy"],
+      "expr": {
+        "op": "first_match",
+        "label": "discovery_escalation_chain",
+        "cases": [
+          {
+            "name": "robots_explicit_disallow",
+            "cond": { "op": "circumstance_eq", "name": "robots_outcome", "value": "explicit_disallow" },
+            "then": { "op": "sym", "value": "stop_robots_disallow" }
+          },
+          {
+            "name": "robots_waf_html_or_error",
+            "cond": {
+              "op": "or",
+              "args": [
+                { "op": "circumstance_eq", "name": "robots_outcome", "value": "html_non_robots" },
+                { "op": "circumstance_eq", "name": "robots_outcome", "value": "http_error" },
+                { "op": "circumstance_eq", "name": "robots_outcome", "value": "network_error" }
+              ]
+            },
+            "then": { "op": "sym", "value": "inspect_robots_block" }
+          },
+          {
+            "name": "http_status_unobserved",
+            "cond": { "op": "param_missing", "name": "http_status" },
+            "then": { "op": "unresolved", "missing": "http_status" }
+          },
+          {
+            "name": "relocate_missing_resource",
+            "cond": {
+              "op": "or",
+              "args": [
+                {
+                  "op": "cmp",
+                  "cmp": "==",
+                  "lhs": { "op": "param", "name": "http_status" },
+                  "rhs": { "op": "const", "value": "404" }
+                },
+                {
+                  "op": "cmp",
+                  "cmp": "==",
+                  "lhs": { "op": "param", "name": "http_status" },
+                  "rhs": { "op": "const", "value": "410" }
+                }
+              ]
+            },
+            "then": { "op": "sym", "value": "run_relocate" }
+          },
+          {
+            "name": "backoff_rate_limit_or_5xx",
+            "cond": {
+              "op": "or",
+              "args": [
+                {
+                  "op": "cmp",
+                  "cmp": "==",
+                  "lhs": { "op": "param", "name": "http_status" },
+                  "rhs": { "op": "const", "value": "429" }
+                },
+                {
+                  "op": "cmp",
+                  "cmp": ">=",
+                  "lhs": { "op": "param", "name": "http_status" },
+                  "rhs": { "op": "const", "value": "500" }
+                }
+              ]
+            },
+            "then": { "op": "sym", "value": "backoff_retry" }
+          },
+          {
+            "name": "adopt_discovered_feed",
+            "cond": {
+              "op": "cmp",
+              "cmp": ">=",
+              "lhs": { "op": "param", "name": "feed_count" },
+              "rhs": { "op": "const", "value": "1" }
+            },
+            "then": { "op": "sym", "value": "adopt_feed" }
+          },
+          {
+            "name": "spa_probe_surface_sitemaps_first",
+            "cond": {
+              "op": "and",
+              "args": [
+                { "op": "circumstance_eq", "name": "thin_spa_shell", "value": "true" },
+                {
+                  "op": "cmp",
+                  "cmp": ">=",
+                  "lhs": { "op": "param", "name": "sitemap_count" },
+                  "rhs": { "op": "const", "value": "1" }
+                }
+              ]
+            },
+            "then": { "op": "sym", "value": "run_surface" }
+          },
+          {
+            "name": "non_html_structured_endpoint",
+            "cond": {
+              "op": "and",
+              "args": [
+                { "op": "circumstance_eq", "name": "thin_spa_shell", "value": "unknown" },
+                { "op": "param_missing", "name": "static_link_count" }
+              ]
+            },
+            "then": { "op": "sym", "value": "adopt_non_html" }
+          },
+          {
+            "name": "missing_js_hints",
+            "cond": { "op": "param_missing", "name": "js_api_hint_count" },
+            "then": { "op": "unresolved", "missing": "js_api_hint_count" }
+          },
+          {
+            "name": "spa_escalate_xhr_driver",
+            "cond": {
+              "op": "and",
+              "args": [
+                { "op": "circumstance_eq", "name": "thin_spa_shell", "value": "true" },
+                {
+                  "op": "cmp",
+                  "cmp": ">=",
+                  "lhs": { "op": "param", "name": "js_api_hint_count" },
+                  "rhs": { "op": "const", "value": "1" }
+                }
+              ]
+            },
+            "then": { "op": "sym", "value": "escalate_xhr_driver" }
+          },
+          {
+            "name": "spa_escalate_browser_driver",
+            "cond": { "op": "circumstance_eq", "name": "thin_spa_shell", "value": "true" },
+            "then": { "op": "sym", "value": "escalate_browser_driver" }
+          },
+          {
+            "name": "missing_frame_gaps",
+            "cond": { "op": "param_missing", "name": "frame_gap_count" },
+            "then": { "op": "unresolved", "missing": "frame_gap_count" }
+          },
+          {
+            "name": "inspect_frame_gaps",
+            "cond": {
+              "op": "cmp",
+              "cmp": ">=",
+              "lhs": { "op": "param", "name": "frame_gap_count" },
+              "rhs": { "op": "const", "value": "1" }
+            },
+            "then": { "op": "sym", "value": "inspect_frames" }
+          },
+          {
+            "name": "missing_static_links",
+            "cond": { "op": "param_missing", "name": "static_link_count" },
+            "then": { "op": "unresolved", "missing": "static_link_count" }
+          },
+          {
+            "name": "adopt_links_or_dig",
+            "cond": {
+              "op": "cmp",
+              "cmp": ">=",
+              "lhs": { "op": "param", "name": "static_link_count" },
+              "rhs": { "op": "const", "value": "5" }
+            },
+            "then": { "op": "sym", "value": "adopt_links_or_dig" }
+          }
+        ],
+        "default": { "op": "sym", "value": "adopt_page" }
+      }
+    }
+  ]
+}

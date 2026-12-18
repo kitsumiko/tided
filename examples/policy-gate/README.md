@@ -43,3 +43,21 @@ tided gate -project myproj \
   -graph examples/policy-gate/escalation.graphula.json \
   -output decision
 ```
+
+## Discovery escalation policy (`discovery-escalation.graphula.json`)
+
+For stateless, pre-adoption routing during source discovery (before adding anything to `tided.toml`),
+pipe atomic `-mode probe -features` rows directly into `tided gate -input -`:
+
+```sh
+tided discover -mode probe -features https://www.govinfo.gov/app/collection/USCODE \
+  | tided gate -input - \
+      -graph examples/policy-gate/discovery-escalation.graphula.json \
+      -output action
+```
+
+`discovery-escalation.graphula.json` routes each probed URL deterministically across
+`stop_robots_disallow`, `inspect_robots_block` (WAF/HTML challenge or HTTP error on `/robots.txt`),
+`run_relocate` (`404`/`410`), `backoff_retry` (`429`/`5xx`), `adopt_feed`, `run_surface`
+(thin SPA with sitemaps), `escalate_xhr_driver`, `escalate_browser_driver`, `inspect_frames`,
+`adopt_links_or_dig`, `adopt_non_html`, and `adopt_page`.
