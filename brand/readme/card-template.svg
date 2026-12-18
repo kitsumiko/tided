@@ -4,10 +4,10 @@
   <text x="39" y="30" fill="#c084c8" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600" letter-spacing="1.2">EXTEND THE CORE</text>
   <text x="398" y="31" text-anchor="end" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="13">↗</text>
 
-  <text x="22" y="57" fill="#efe9f2" font-family="Georgia, 'Times New Roman', serif" font-size="19" font-weight="700">Crawler Core Template</text>
-  <text x="22" y="80" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5">Starter tided.toml, external driver stub,</text>
-  <text x="22" y="98" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5">agent skill template, and redirect follower.</text>
+  <text x="22" y="57" fill="#efe9f2" font-family="Georgia, 'Times New Roman', serif" font-size="19" font-weight="700">Discovery &amp; Core Template</text>
+  <text x="22" y="80" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5">BYOK search adapter, external driver stub,</text>
+  <text x="22" y="98" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5">Graphula escalation gate, and redirect trace.</text>
 
   <line x1="22" y1="126" x2="400" y2="126" stroke="#36253c" stroke-width="1"/>
-  <text x="22" y="144" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5">TEMPLATE  ·  drivers · skills · modes · timers</text>
+  <text x="22" y="144" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5">TEMPLATE  ·  search · drivers · gates · skills</text>
 </svg>

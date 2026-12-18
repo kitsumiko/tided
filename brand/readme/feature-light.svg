@@ -14,46 +14,46 @@
     <rect width="860" height="244" fill="#f6f5f8"/>
     <rect x="0" y="0" width="4" height="244" fill="url(#leftBar)"/>
 
-    <text x="28" y="34" fill="#b33505" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.4">OPEN KEEPER SUBSTRATE  ·  DR-001 · DR-003 · DR-006</text>
+    <text x="28" y="34" fill="#b33505" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.4">OPEN DISCOVERY &amp; KEEPER SUBSTRATE  ·  DR-001 · DR-003 · DR-006</text>
 
-    <rect x="719" y="16" width="113" height="26" rx="13" fill="#f0f1f4" stroke="#c4c6cc"/>
-    <text x="775" y="33" text-anchor="middle" fill="#b33505" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">READ DESIGN ↗</text>
+    <rect x="700" y="16" width="132" height="26" rx="13" fill="#f0f1f4" stroke="#c4c6cc"/>
+    <text x="766" y="33" text-anchor="middle" fill="#b33505" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">DISCOVERY SPEC ↗</text>
 
-    <text x="28" y="66" fill="#1b1523" font-family="Georgia, 'Times New Roman', serif" font-size="20.5" font-weight="700">Current before the question. Bounded at every read.</text>
-    <text x="28" y="92" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">Isolated fetch-worker subprocesses keep only what changed on disk with full provenance.</text>
-    <text x="28" y="110" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="500">Complete locally for any developer or open-source project: clean-room, static, local.</text>
+    <text x="28" y="66" fill="#1b1523" font-family="Georgia, 'Times New Roman', serif" font-size="20.5" font-weight="700">Discover first. Self-heal moves. Keep current.</text>
+    <text x="28" y="92" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">Surface-down discovery, null-honest HTML5 lenses, and isolated subprocess workers.</text>
+    <text x="28" y="110" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="500">Complete locally for any developer or agent: Apache-2.0, clean-room, static Go.</text>
 
     <g transform="translate(28, 128)">
       <rect width="192" height="94" rx="10" fill="#f0f1f4" stroke="#e3e4e8"/>
       <rect x="1" y="1" width="190" height="3" rx="1.5" fill="#b33505"/>
-      <text x="14" y="25" fill="#b33505" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600">01  PROVENANCE</text>
-      <text x="14" y="47" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">Every read envelope</text>
-      <text x="14" y="63" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">carries sha256, source,</text>
-      <text x="14" y="79" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">and fresh_as_of stamps.</text>
+      <text x="14" y="25" fill="#b33505" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600">01  DISCOVER</text>
+      <text x="14" y="47" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">BYOK seed search, thin-SPA</text>
+      <text x="14" y="63" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">feed probes, 404 relocate,</text>
+      <text x="14" y="79" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">and bounded multi-hop dig.</text>
     </g>
     <g transform="translate(232, 128)">
       <rect width="192" height="94" rx="10" fill="#f0f1f4" stroke="#e3e4e8"/>
       <rect x="1" y="1" width="190" height="3" rx="1.5" fill="#825400"/>
       <text x="14" y="25" fill="#825400" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600">02  MODULAR CORE</text>
-      <text x="14" y="47" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">Pluggable JSON drivers,</text>
-      <text x="14" y="63" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">HTML5 parser lenses, and</text>
-      <text x="14" y="79" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">opt-in redirect traces.</text>
+      <text x="14" y="47" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">Pluggable JSON search &amp;</text>
+      <text x="14" y="63" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">Rust/CDP browser drivers,</text>
+      <text x="14" y="79" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">HTML5 spans &amp; redirects.</text>
     </g>
     <g transform="translate(436, 128)">
       <rect width="192" height="94" rx="10" fill="#f0f1f4" stroke="#e3e4e8"/>
       <rect x="1" y="1" width="190" height="3" rx="1.5" fill="#4a2150"/>
-      <text x="14" y="25" fill="#4a2150" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600">03  HARD BUDGETS</text>
-      <text x="14" y="47" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">Reads and grep enforce</text>
-      <text x="14" y="63" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">per-day token caps with</text>
-      <text x="14" y="79" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">clean refusal envelopes.</text>
+      <text x="14" y="25" fill="#4a2150" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600">03  PROVENANCE</text>
+      <text x="14" y="47" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">Every read envelope</text>
+      <text x="14" y="63" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">carries sha256, source,</text>
+      <text x="14" y="79" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">and fresh_as_of stamps.</text>
     </g>
     <g transform="translate(640, 128)">
       <rect width="192" height="94" rx="10" fill="#f0f1f4" stroke="#e3e4e8"/>
       <rect x="1" y="1" width="190" height="3" rx="1.5" fill="#2a6334"/>
       <text x="14" y="25" fill="#2a6334" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600">04  POLICY &amp; MCP</text>
       <text x="14" y="47" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">Bounded MCP reads plus</text>
-      <text x="14" y="63" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">null-honest JSONL policy</text>
-      <text x="14" y="79" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">gates outside weights.</text>
+      <text x="14" y="63" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">stateless Graphula gates</text>
+      <text x="14" y="79" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">and portable Agent Skill.</text>
     </g>
   </g>
   <rect x="0.5" y="0.5" width="859" height="243" rx="14" stroke="#e3e4e8"/>

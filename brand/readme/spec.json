@@ -3,7 +3,7 @@
   "extends": "../theme.json",
   "hero": {
     "wordmark": "TIDED",
-    "eyebrow": "OPEN-CORE KNOWLEDGE ENGINE  ·  LOCAL DAEMON & MCP",
+    "eyebrow": "OPEN-CORE DISCOVERY ENGINE  ·  LOCAL DAEMON & MCP",
     "mark": {
       "svg_file": "../hammerhead-animated.svg",
       "preserve_colors": true,
@@ -13,21 +13,21 @@
       "tile_border": "#8d5d88"
     },
     "headline": [
-      "Your sources, kept current.",
-      "Served bounded."
+      "Discover. Self-heal.",
+      "Keep sources current."
     ],
     "subtitle": [
-      "Declare sites, docs, feeds, and folders in tided.toml. A single",
-      "static Go daemon fetches changes and serves bounded MCP reads."
+      "Find authoritative feeds & docs behind JS portals, recover 404 moves,",
+      "and serve bounded, stamped reads across every local & cloud agent."
     ],
-    "alt": "TIDED — Your sources, kept current. Served bounded.",
+    "alt": "TIDED — Discover. Self-heal. Keep sources current.",
     "chips": [
       {
         "label": "Single Go Binary",
         "accent": "cyan"
       },
       {
-        "label": "Modular Core",
+        "label": "BYOK Discovery",
         "accent": "blue"
       },
       {
@@ -36,21 +36,21 @@
       }
     ],
     "schematic": {
-      "title": "LOCAL KEEPER LOOP",
+      "title": "DISCOVER · HEAL · KEEP",
       "left": {
-        "title": "SOURCES",
-        "sub": "tided.toml"
+        "title": "DISCOVER",
+        "sub": "probe · dig"
       },
       "center": {
         "title": "KEEPER",
         "sub1": "fetch-worker",
-        "sub2": "versioned"
+        "sub2": "304 · sha256"
       },
       "right": {
         "title": "MCP",
         "sub": "bounded"
       },
-      "status": "sha256: verified  ·  budget: enforced",
+      "status": "robots: verified  ·  budget: enforced",
       "status_accent": "teal",
       "status_pulse": true
     }
@@ -62,18 +62,18 @@
       "accent": "cyan"
     },
     {
-      "label": "Extending",
-      "url": "./docs/user/extending.md",
+      "label": "Discovery",
+      "url": "./docs/design/discovery.md",
       "accent": "blue"
     },
     {
-      "label": "Small Models",
-      "url": "./docs/user/grounded-small-models.md",
+      "label": "Agents & Skills",
+      "url": "./docs/user/local-models-and-agents.md",
       "accent": "teal"
     },
     {
-      "label": "Phases",
-      "url": "./docs/PHASES.md",
+      "label": "Extending",
+      "url": "./docs/user/extending.md",
       "accent": "violet"
     },
     {
@@ -83,16 +83,34 @@
     }
   ],
   "feature": {
-    "eyebrow": "OPEN KEEPER SUBSTRATE  ·  DR-001 · DR-003 · DR-006",
-    "cta": "READ DESIGN ↗",
-    "url": "./docs/DESIGN.md",
-    "title": "Current before the question. Bounded at every read.",
-    "lead": "Isolated fetch-worker subprocesses keep only what changed on disk with full provenance.",
-    "lead_emphasis": "Complete locally for any developer or open-source project: clean-room, static, local.",
+    "eyebrow": "OPEN DISCOVERY & KEEPER SUBSTRATE  ·  DR-001 · DR-003 · DR-006",
+    "cta": "DISCOVERY SPEC ↗",
+    "url": "./docs/design/discovery.md",
+    "title": "Discover first. Self-heal moves. Keep current.",
+    "lead": "Surface-down discovery, null-honest HTML5 lenses, and isolated subprocess workers.",
+    "lead_emphasis": "Complete locally for any developer or agent: Apache-2.0, clean-room, static Go.",
     "pillars": [
       {
-        "label": "01  PROVENANCE",
+        "label": "01  DISCOVER",
         "accent": "cyan",
+        "lines": [
+          "BYOK seed search, thin-SPA",
+          "feed probes, 404 relocate,",
+          "and bounded multi-hop dig."
+        ]
+      },
+      {
+        "label": "02  MODULAR CORE",
+        "accent": "amber",
+        "lines": [
+          "Pluggable JSON search &",
+          "Rust/CDP browser drivers,",
+          "HTML5 spans & redirects."
+        ]
+      },
+      {
+        "label": "03  PROVENANCE",
+        "accent": "blue",
         "lines": [
           "Every read envelope",
           "carries sha256, source,",
@@ -100,30 +118,12 @@
         ]
       },
       {
-        "label": "02  MODULAR CORE",
-        "accent": "amber",
-        "lines": [
-          "Pluggable JSON drivers,",
-          "HTML5 parser lenses, and",
-          "opt-in redirect traces."
-        ]
-      },
-      {
-        "label": "03  HARD BUDGETS",
-        "accent": "blue",
-        "lines": [
-          "Reads and grep enforce",
-          "per-day token caps with",
-          "clean refusal envelopes."
-        ]
-      },
-      {
         "label": "04  POLICY & MCP",
         "accent": "teal",
         "lines": [
           "Bounded MCP reads plus",
-          "null-honest JSONL policy",
-          "gates outside weights."
+          "stateless Graphula gates",
+          "and portable Agent Skill."
         ]
       }
     ]
@@ -131,27 +131,27 @@
   "cards": [
     {
       "slug": "quickstart",
-      "eyebrow": "GET STARTED",
-      "title": "Quickstart & Guides",
-      "url": "./docs/user/README.md",
+      "eyebrow": "MULTI-AGENT READY",
+      "title": "Agents, Skills & Local HF",
+      "url": "./docs/user/local-models-and-agents.md",
       "accent": "cyan",
       "lines": [
-        "Offline folder demo, HTTP & pages modules,",
-        "and MCP setup for local coding agents."
+        "Portable SKILL.md for Claude, Codex, Antigravity,",
+        "and local Hugging Face / Ollama / vLLM servers."
       ],
-      "footer": "DOCS  ·  quickstart · concepts · limits"
+      "footer": "AGENTS  ·  SKILL.md · CLI · MCP"
     },
     {
       "slug": "template",
       "eyebrow": "EXTEND THE CORE",
-      "title": "Crawler Core Template",
+      "title": "Discovery & Core Template",
       "url": "./examples/crawler-core-template/README.md",
       "accent": "blue",
       "lines": [
-        "Starter tided.toml, external driver stub,",
-        "agent skill template, and redirect follower."
+        "BYOK search adapter, external driver stub,",
+        "Graphula escalation gate, and redirect trace."
       ],
-      "footer": "TEMPLATE  ·  drivers · skills · modes · timers"
+      "footer": "TEMPLATE  ·  search · drivers · gates · skills"
     },
     {
       "slug": "grounding",
@@ -175,7 +175,7 @@
         "Authoritative YAML phase ledger paired with",
         "executable gates under hack/acceptance/."
       ],
-      "footer": "GATE  ·  sh hack/ci.sh (M0–M2.7 green)"
+      "footer": "GATE  ·  sh hack/ci.sh (M0–M2.8 green)"
     }
   ],
   "blocks": {
@@ -185,36 +185,36 @@
       "level": 2,
       "anchor": "what-it-does",
       "index": "01",
-      "eyebrow": "OPEN-CORE KEEPER & BOUNDED READS",
+      "eyebrow": "DISCOVERY ENGINE · ISOLATED KEEPER · BOUNDED MCP",
       "title": "What It Does",
-      "meta": "TIDED.TOML · FETCH-WORKER · MCP",
+      "meta": "DISCOVER · FETCH-WORKER · MCP",
       "accent": "cyan"
     },
     "arch-layers": {
       "type": "diagram",
       "variant": "layers",
       "title": "TIDED · OPEN-CORE ARCHITECTURE",
-      "caption": "FIG 1 — THREE ISOLATED LAYERS FROM DECLARATIVE MANIFEST TO BOUNDED AGENT READS",
+      "caption": "FIG 1 — THREE ISOLATED LAYERS FROM BOUNDED DISCOVERY TO STAMPED AGENT READS",
       "layers": [
         {
-          "label": "DECLARATION",
-          "sub": "Checked into repo",
+          "label": "DISCOVER",
+          "sub": "BYOK & atomic probe",
           "accent": "cyan",
-          "items": ["tided.toml", "schedules", "[budget]", "parsers & tools"],
-          "tag": "CONFIG"
+          "items": ["tided.search/v1", "probe & surface", "404 relocate", "bounded dig"],
+          "tag": "DISCOVER"
         },
         {
           "label": "ISOLATED KEEPER",
           "sub": "Stripped-env worker",
           "accent": "blue",
-          "items": ["fetch-worker", "HTML5 pagecomp", "redirect_trace", "sha256 store"],
+          "items": ["fetch-worker", "HTML5 pagecomp", "robots & 304", "sha256 store"],
           "tag": "SANDBOX"
         },
         {
           "label": "READ & POLICY",
           "sub": "Zero crawl perms",
           "accent": "teal",
-          "items": ["MCP stdio", "fresh_as_of", "JSONL features", "3-valued gate"],
+          "items": ["MCP stdio", "SKILL.md", "JSONL features", "Graphula gate"],
           "tag": "BOUNDED"
         }
       ]
@@ -298,10 +298,10 @@
       "variant": "monograph",
       "eyebrow": "VERIFIED LOCAL GATE",
       "meta": "SH HACK/CI.SH · GO 1.27",
-      "caption": "METRICS 1 — HOST VERIFICATION SNAPSHOT ACROSS ALL 12 GO PACKAGES AND ACCEPTANCE GATES",
+      "caption": "METRICS 1 — HOST VERIFICATION SNAPSHOT ACROSS ALL 14 GO PACKAGES AND ACCEPTANCE GATES",
       "items": [
-        { "label": "Phases Met", "value": "M0–M2.7", "delta": "GREEN", "detail": "Acceptance scripts pass", "accent": "teal" },
-        { "label": "Race Tests", "value": "12 / 12", "delta": "-race", "detail": "All Go packages pass", "accent": "cyan" },
+        { "label": "Phases Met", "value": "M0–M2.8", "delta": "GREEN", "detail": "Acceptance scripts pass", "accent": "teal" },
+        { "label": "Race Tests", "value": "14 / 14", "delta": "-race", "detail": "All Go packages pass", "accent": "cyan" },
         { "label": "Static Targets", "value": "3 OS", "delta": "cgo=0", "detail": "macOS · Linux · Win", "accent": "blue" },
         { "label": "Token Spread", "value": "< 2 : 1", "delta": "vs 45:1", "detail": "Bounded MCP vs raw", "accent": "amber" }
       ]
@@ -336,7 +336,7 @@
       "index": "04",
       "eyebrow": "DELIVERY LEDGER",
       "title": "Status",
-      "meta": "SH HACK/CI.SH · M0–M2.7",
+      "meta": "SH HACK/CI.SH · M0–M2.8",
       "accent": "teal"
     },
     "sec-layout": {
@@ -347,7 +347,7 @@
       "index": "05",
       "eyebrow": "REPOSITORY MAP",
       "title": "Layout",
-      "meta": "DOCS · EXAMPLES · HARNESS · CMD",
+      "meta": "DOCS · SKILLS · EXAMPLES · CMD",
       "accent": "violet"
     },
     "sec-contributing": {
@@ -358,7 +358,7 @@
       "index": "06",
       "eyebrow": "GOVERNANCE & DCO",
       "title": "Contributing",
-      "meta": "PRIVATE PRE-LAUNCH · SH HACK/CI.SH",
+      "meta": "APACHE-2.0 · SH HACK/CI.SH",
       "accent": "cyan"
     }
   },

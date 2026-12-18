@@ -1,25 +1,25 @@
 <!-- markframe:start -->
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/hero.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/hero-light.svg"/><img src="./brand/readme/hero.svg" width="100%" alt="TIDED — Your sources, kept current. Served bounded."/></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/hero.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/hero-light.svg"/><img src="./brand/readme/hero.svg" width="100%" alt="TIDED — Discover. Self-heal. Keep sources current."/></picture>
 </p>
 
 <p align="center">
   <a href="#build-and-quick-start"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/nav-quick-start.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-quick-start-light.svg"/><img src="./brand/readme/nav-quick-start.svg" alt="Quick Start"/></picture></a>&nbsp;
+  <a href="./docs/design/discovery.md"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/nav-discovery.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-discovery-light.svg"/><img src="./brand/readme/nav-discovery.svg" alt="Discovery"/></picture></a>&nbsp;
+  <a href="./docs/user/local-models-and-agents.md"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/nav-agents-skills.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-agents-skills-light.svg"/><img src="./brand/readme/nav-agents-skills.svg" alt="Agents &amp; Skills"/></picture></a>&nbsp;
   <a href="./docs/user/extending.md"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/nav-extending.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-extending-light.svg"/><img src="./brand/readme/nav-extending.svg" alt="Extending"/></picture></a>&nbsp;
-  <a href="./docs/user/grounded-small-models.md"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/nav-small-models.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-small-models-light.svg"/><img src="./brand/readme/nav-small-models.svg" alt="Small Models"/></picture></a>&nbsp;
-  <a href="./docs/PHASES.md"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/nav-phases.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-phases-light.svg"/><img src="./brand/readme/nav-phases.svg" alt="Phases"/></picture></a>&nbsp;
   <a href="https://tided.io"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/nav-tided-io.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-tided-io-light.svg"/><img src="./brand/readme/nav-tided-io.svg" alt="tided.io"/></picture></a>
 </p>
 
 <p align="center">
-  <a href="./docs/DESIGN.md">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/feature.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/feature-light.svg"/><img src="./brand/readme/feature.svg" width="100%" alt="Current before the question. Bounded at every read."/></picture>
+  <a href="./docs/design/discovery.md">
+    <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/feature.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/feature-light.svg"/><img src="./brand/readme/feature.svg" width="100%" alt="Discover first. Self-heal moves. Keep current."/></picture>
   </a>
 </p>
 
 <p align="center">
-  <a href="./docs/user/README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/card-quickstart.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/card-quickstart-light.svg"/><img src="./brand/readme/card-quickstart.svg" width="48.8%" alt="Quickstart &amp; Guides"/></picture></a>&nbsp;
-  <a href="./examples/crawler-core-template/README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/card-template.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/card-template-light.svg"/><img src="./brand/readme/card-template.svg" width="48.8%" alt="Crawler Core Template"/></picture></a>
+  <a href="./docs/user/local-models-and-agents.md"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/card-quickstart.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/card-quickstart-light.svg"/><img src="./brand/readme/card-quickstart.svg" width="48.8%" alt="Agents, Skills &amp; Local HF"/></picture></a>&nbsp;
+  <a href="./examples/crawler-core-template/README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/card-template.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/card-template-light.svg"/><img src="./brand/readme/card-template.svg" width="48.8%" alt="Discovery &amp; Core Template"/></picture></a>
   <br/>
   <a href="./docs/user/grounded-small-models.md"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/card-grounding.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/card-grounding-light.svg"/><img src="./brand/readme/card-grounding.svg" width="48.8%" alt="Grounding Small Models"/></picture></a>&nbsp;
   <a href="./docs/PHASES.md"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/card-phases.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/card-phases-light.svg"/><img src="./brand/readme/card-phases.svg" width="48.8%" alt="Phases &amp; Local Gate"/></picture></a>
@@ -28,8 +28,8 @@
 ---
 <!-- markframe:end -->
 
-Working title: **TIDED**. Maintainer: veronaimars. Home: <https://tided.io>. Private while it is
-being prepared; Apache-2.0 when it goes public ([DR-003](docs/decisions/DR-003-open-source-scope-and-contracts.md)).
+Working title: **TIDED**. Maintainer: veronaimars. Home: <https://tided.io>. Licensed under
+[Apache-2.0](LICENSE) ([DR-003](docs/decisions/DR-003-open-source-scope-and-contracts.md)).
 
 <!-- markframe:block:sec-what:start -->
 <a id="what-it-does"></a>
@@ -40,15 +40,16 @@ being prepared; Apache-2.0 when it goes public ([DR-003](docs/decisions/DR-003-o
 
 <!-- markframe:block:arch-layers:start -->
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/diagram-arch-layers.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/diagram-arch-layers-light.svg"/><img src="./brand/readme/diagram-arch-layers.svg" width="100%" alt="TIDED · OPEN-CORE ARCHITECTURE -- DECLARATION / ISOLATED KEEPER / READ &amp; POLICY"/></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/diagram-arch-layers.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/diagram-arch-layers-light.svg"/><img src="./brand/readme/diagram-arch-layers.svg" width="100%" alt="TIDED · OPEN-CORE ARCHITECTURE -- DISCOVER / ISOLATED KEEPER / READ &amp; POLICY"/></picture>
 </p>
 <!-- markframe:block:arch-layers:end -->
 
-You declare the sources your agent or pipeline depends on (a docs site, a statutory index, a feed,
-a folder, a raw PDF) in a `tided.toml` checked into your project. A single static Go daemon on your
-machine fetches them on a schedule inside an isolated `tided fetch-worker` subprocess, keeps only
-what changed, and serves exact, bounded reads over CLI and MCP with `sha256`, `source`,
-`content_type`, `fresh_as_of`, and `changed_since` attached.
+**Discover** authoritative feeds, sitemaps, and artifacts behind messy portals (or start from a
+topic via BYOK search), **self-heal** broken `404` or relocated URLs with SHA-256 proof, and
+**keep** declared sources current in a `tided.toml` checked into your repo. A single static Go
+daemon fetches only what changed (`ETag`/`304` + boilerplate-stripped SHA-256 dedup) inside an
+isolated subprocess worker and serves exact, bounded reads over CLI and MCP with `sha256`,
+`source`, `content_type`, `fresh_as_of`, and `changed_since` attached.
 
 <!-- markframe:block:open-boundary:start -->
 <p align="center">
@@ -58,30 +59,38 @@ what changed, and serves exact, bounded reads over CLI and MCP with `sha256`, `s
 </p>
 <!-- markframe:block:open-boundary:end -->
 
-- **Open keeper substrate:** complete locally for one developer or open-source project forever,
-  with zero capability gates and zero per-page metering ([DR-003](docs/decisions/DR-003-open-source-scope-and-contracts.md)).
-- **Modular crawler core & driver boundary:** standard HTTP shapes (`page`, `pages`, `raw`,
-  `links`, `feed`, `json`, `components`), bounded JS settle waits (`render_wait`), capture modes
-  (`snapshot`, `package`, `screenshot`), opt-in `tools` (`redirect_trace`, `screenshot`), and
-  manifest-selected external drivers (`driver = "<slug>"`) run inside the isolated
-  `tided fetch-worker` JSON subprocess (`docs/design/pluggable-drivers.md`,
-  `docs/design/crawler-core-modes.md`, `docs/design/page-components.md`). Local `folder` modules
-  sync from disk, and `news`/`upkeep` currently run in-process (tracked M2 follow-up).
-- **Decoupled formula-gate export (`tided features`, `tided gate`):** export deterministic JSONL
-  feature rows with exact string integers and honest JSON `null` missingness for unobserved or
-  disabled parser lenses, and optionally run an operator-installed `graphula` binary inside an
-  isolated subprocess with zero compile-time dependency ([docs/design/formula-policy-gates.md](docs/design/formula-policy-gates.md),
+- **Bounded source discovery & self-healing (`tided discover`, `M2.8` / `R-47`–`R-51`):**
+  start from a topic via BYOK ephemeral seed search (`-query` + `-search brave|google|searxng|<slug>`,
+  zero stored third-party snippets, SSRF-filtered, keys withheld from `discover-worker`), run atomic
+  single-URL `-mode probe` (classifying `robots.txt` outcomes separately from WAF HTML challenges),
+  crack thin JS portals to verified RSS/Atom/sitemap surfaces (`-mode surface`), recover `404`/moved
+  sources (`-mode relocate`), or perform bounded multi-hop cataloging (`-mode dig`) with reviewable
+  `-emit-toml` proposals ([docs/design/discovery.md](docs/design/discovery.md)).
+- **Composable escalation & Graphula formula gates (`tided features`, `tided gate -input -`):**
+  export deterministic JSONL feature rows with exact string integers and honest JSON `null`
+  missingness, and pipe atomic discovery probes or stored modules directly into an operator-installed
+  `graphula` binary (`examples/policy-gate/discovery-escalation.graphula.json`) so deterministic
+  3-valued rules — or your own agent — choose the escalation path outside model weights
+  ([docs/design/formula-policy-gates.md](docs/design/formula-policy-gates.md),
   [examples/policy-gate/](examples/policy-gate/), [DR-006](docs/decisions/DR-006-structural-capture-and-policy-export.md)).
-- **Statutory & regulatory monitoring:** see [docs/design/statutory-source-monitoring.md](docs/design/statutory-source-monitoring.md)
-  and [examples/us-federal-tax/tided.toml](examples/us-federal-tax/tided.toml) for a clean-room
-  example pairing `tided status -json` and `shape = "links"` / `shape = "raw"` with downstream
-  verification pipelines.
-- **Bounded news & reference upkeep:** see [docs/design/news-reference-module.md](docs/design/news-reference-module.md)
-  ([examples/news/tided.toml](examples/news/tided.toml)) and
-  [docs/design/reference-upkeep.md](docs/design/reference-upkeep.md).
-- **Reference harness & small-model grounding (`harness/`):** reproducible local-model loops and
-  open grounding method showing how bounded reads, explicit `fresh_as_of` envelopes, and the
-  sourced-facts rule beat stale model memory ([docs/user/grounded-small-models.md](docs/user/grounded-small-models.md),
+- **Portable across Claude Code, Codex, Antigravity & local Hugging Face models:** drop in the open
+  Agent Skill at [skills/tided-discover/SKILL.md](skills/tided-discover/SKILL.md) and connect any
+  agent or local model (`ollama`, `llama-server`, `vllm`) over read-only `tided mcp`
+  ([docs/user/local-models-and-agents.md](docs/user/local-models-and-agents.md)).
+- **Open keeper substrate & pluggable drivers:** complete locally for one developer or open-source
+  project forever with zero capability gates and zero per-page metering
+  ([DR-003](docs/decisions/DR-003-open-source-scope-and-contracts.md)). Standard HTTP shapes
+  (`page`, `pages`, `raw`, `links`, `feed`, `json`, `components`), `render_wait`, `capture` modes,
+  opt-in `tools` (`redirect_trace`, `screenshot`), and external drivers (`driver = "<slug>"`,
+  supporting Chrome, Playwright, Selenium, or lightweight Rust/Zig CDP headless browsers) run inside
+  stripped-env JSON subprocesses ([docs/design/pluggable-drivers.md](docs/design/pluggable-drivers.md),
+  [docs/design/crawler-core-modes.md](docs/design/crawler-core-modes.md),
+  [docs/design/page-components.md](docs/design/page-components.md)).
+- **Statutory monitoring, bounded news, reference upkeep & grounding proof:** clean-room federal
+  tax discovery ([examples/us-federal-tax/tided.toml](examples/us-federal-tax/tided.toml)), news
+  ([docs/design/news-reference-module.md](docs/design/news-reference-module.md)), upkeep
+  ([docs/design/reference-upkeep.md](docs/design/reference-upkeep.md)), and the reproducible
+  small-model grounding method ([docs/user/grounded-small-models.md](docs/user/grounded-small-models.md),
   [harness/README.md](harness/README.md)).
 
 <!-- markframe:block:sec-quickstart:start -->
@@ -98,7 +107,26 @@ Requires Go 1.27+ (`CGO_ENABLED=0` static build; store defaults to `$TIDED_HOME`
 CGO_ENABLED=0 go build -o ./tided ./cmd/tided
 ```
 
-Copy-paste check against this checkout (offline, no background daemon started):
+Discover authoritative sources, self-heal a `404` URL, or start from a topic (BYOK Brave, Google
+CSE, self-hosted SearXNG, or custom `tided-search-<slug>`):
+
+```sh
+# Crack a thin JS portal into its official RSS feed & emit a reviewable tided.toml
+./tided discover -mode surface -emit-toml https://www.govinfo.gov/app/collection/USCODE
+
+# Recover where a 404 URL moved (zero files mutated)
+./tided discover -mode relocate https://uscode.house.gov/download/download.shtml
+
+# Bounded multi-hop dig into linked subpages, PDFs & ZIPs without downloading binaries
+./tided discover -mode dig -max-depth 2 -max-pages 6 https://uscode.house.gov/download.html
+
+# Start from a topic instead of a URL (BYOK) or pipe an atomic probe into Graphula
+TIDED_SEARCH_BRAVE_API_KEY=... ./tided discover -query "us code title 26" -search brave -emit-toml
+./tided discover -mode probe -features https://www.govinfo.gov/app/collection/USCODE \
+  | ./tided gate -input - -graph examples/policy-gate/discovery-escalation.graphula.json -output action
+```
+
+Offline copy-paste check against this checkout (no internet, no background daemon started):
 
 ```sh
 work=$(mktemp -d)
@@ -194,27 +222,28 @@ with truth read from the live source at run start:
 
 <!-- markframe:block:status-kpis:start -->
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/stats-status-kpis.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/stats-status-kpis-light.svg"/><img src="./brand/readme/stats-status-kpis.svg" width="100%" alt="VERIFIED LOCAL GATE -- Phases Met: M0–M2.7, Race Tests: 12 / 12, Static Targets: 3 OS, Token Spread: &lt; 2 : 1"/></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/stats-status-kpis.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/stats-status-kpis-light.svg"/><img src="./brand/readme/stats-status-kpis.svg" width="100%" alt="VERIFIED LOCAL GATE -- Phases Met: M0–M2.8, Race Tests: 14 / 14, Static Targets: 3 OS, Token Spread: &lt; 2 : 1"/></picture>
 </p>
 <!-- markframe:block:status-kpis:end -->
 
-Verified 2026-12-05 via full host `sh hack/ci.sh` (`darwin/arm64`, Go 1.27, exit 0, zero leaked
-processes): M0, M1, M2.0, M2.3 (bounded reference upkeep), M2.4 (bounded news references), M2.5
-(structural HTML5 page-component extraction), M2.6 (modular crawler core modes), and M2.7
-(decoupled formula-gate feature export and optional `tided gate` runner) are done; M2 fetch
-isolation and politeness (`tided fetch-worker` for standard HTTP shapes, `shape = "pages"`, HTML5
-boilerplate-stripped change detection, fail-closed `render = true`) pass `hack/acceptance/m2.sh`
-(`M2: met`) and `go test -race ./...` across all 12 packages; umbrella M2 remains `in_progress`
-while `R-38` auth headers, a corporate-root TLS fixture, and `news`/`upkeep` worker isolation
-remain open follow-ups; M3 packaging is pending lab verification. Every read envelope carries
-`sha256`, `source`, `content_type`, binary withholding, and `tided_grep` enforces `tokens_per_day`
-refusals (R-15).
+Verified 2026-12-18 via full host `sh hack/ci.sh` (`darwin/arm64`, Go 1.27, exit 0, zero leaked
+processes, real `graphula` binary): M0, M1, M2.0, M2.3 (bounded reference upkeep), M2.4 (bounded
+news references), M2.5 (structural HTML5 page-component extraction), M2.6 (modular crawler core
+modes), M2.7 (decoupled formula-gate feature export and `tided gate`), and M2.8 (bounded source
+discovery, BYOK seed search `R-51`, atomic `-mode probe`, `robots.txt` outcome classification,
+404 relocation recovery, bounded digging, and stateless `tided gate -input -` routing) are done;
+M2 fetch isolation and politeness pass `hack/acceptance/m2.sh` (`M2: met`) and `go test -race ./...`
+across all 14 packages; umbrella M2 remains `in_progress` while `R-38` auth headers, a
+corporate-root TLS fixture, and `news`/`upkeep` worker isolation remain open follow-ups; M3
+packaging is pending lab verification. Every read envelope carries `sha256`, `source`,
+`content_type`, binary withholding, and `tided_grep` enforces `tokens_per_day` refusals (R-15).
 
-Delivery state: [docs/PHASES.md](docs/PHASES.md) · Proving commands: `hack/acceptance/` ·
+Delivery state: [docs/PHASES.md](docs/PHASES.md) · Discovery spec: [docs/design/discovery.md](docs/design/discovery.md) ·
+Portable Agent Skill: [skills/tided-discover/SKILL.md](skills/tided-discover/SKILL.md) ·
+Multi-agent & local HF guide: [docs/user/local-models-and-agents.md](docs/user/local-models-and-agents.md) ·
+Pluggable drivers: [docs/design/pluggable-drivers.md](docs/design/pluggable-drivers.md) ·
 Setup review: [docs/setup-review.md](docs/setup-review.md) ·
 Roadmap: [ROADMAP.md](ROADMAP.md) · Design: [docs/DESIGN.md](docs/DESIGN.md) ·
-Pluggable drivers: [docs/design/pluggable-drivers.md](docs/design/pluggable-drivers.md) ·
-User guides & limitations: [docs/user/README.md](docs/user/README.md) ·
 Requirements: [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) ·
 Decisions: [docs/decisions/](docs/decisions/README.md).
 
@@ -231,15 +260,17 @@ Decisions: [docs/decisions/](docs/decisions/README.md).
 | `docs/REQUIREMENTS.md` | numbered requirements tied to phases and design sections |
 | `docs/PHASES.md` | phase ledger (YAML authoritative), one proving command per phase |
 | `docs/decisions/` | open-source decision records: DR-001 clean-room, DR-002 Go static binary & worker boundary, DR-003 open-source scope & wire contracts, DR-006 structural capture & policy export |
-| `docs/design/` | subsystem specs (`m2-fetch-isolation.md`, `pluggable-drivers.md`, `page-components.md`, `crawler-core-modes.md`, `formula-policy-gates.md`, `statutory-source-monitoring.md`, `news-reference-module.md`, `reference-upkeep.md`) |
-| `docs/user/` | quickstart, core concepts, extending the crawler core (`extending.md`), grounding small local models (`grounded-small-models.md`), and limitations guides |
-| `examples/` | ready-to-inspect templates, manifests, and policy packs (`crawler-core-template/`, `policy-gate/`, `us-federal-tax/`, `news/`) |
+| `docs/design/` | subsystem specs (`discovery.md`, `m2-fetch-isolation.md`, `pluggable-drivers.md`, `page-components.md`, `crawler-core-modes.md`, `formula-policy-gates.md`, `statutory-source-monitoring.md`, `news-reference-module.md`, `reference-upkeep.md`) |
+| `docs/user/` | quickstart, core concepts, multi-agent & local HF setup (`local-models-and-agents.md`), extending the core (`extending.md`), grounding small local models (`grounded-small-models.md`), and limitations guides |
+| `skills/` | portable open Agent Skill (`skills/tided-discover/SKILL.md`) for Claude Code, Codex, and Antigravity |
+| `examples/` | ready-to-inspect templates, search/driver stubs, manifests, and Graphula policy packs (`crawler-core-template/`, `policy-gate/`, `us-federal-tax/`, `news/`) |
 | `harness/` | reference local-model loop, task fixtures, and measured rows |
 | `hack/acceptance/` | one gate script per phase; skeletons stay red until the real script lands |
 | `hack/ci.sh` | single local commit gate (check, fmt, vet, 3-OS build, race tests, `phases.json` gates, DCO) |
 | `hack/check.sh` | scrub and brand gate run before every commit |
 | `brand/` | hammerhead mark, README SVG modules (`brand/readme/`), and icon motion studies |
-| `cmd/`, `internal/` | Go CLI, daemon, MCP server, fetcher, store, upkeep, and news packages |
+| `cmd/`, `internal/` | Go CLI, daemon, MCP server, search, discovery, fetcher, policy, store, upkeep, and news packages |
+| `LICENSE` | Apache License 2.0 |
 
 <!-- markframe:block:sec-contributing:start -->
 <a id="contributing"></a>
@@ -248,12 +279,11 @@ Decisions: [docs/decisions/](docs/decisions/README.md).
 </p>
 <!-- markframe:block:sec-contributing:end -->
 
-Private repository; read access is by invitation. See [CONTRIBUTING.md](CONTRIBUTING.md),
+Licensed under [Apache-2.0](LICENSE). See [CONTRIBUTING.md](CONTRIBUTING.md),
 [GOVERNANCE.md](GOVERNANCE.md), [MAINTAINERS.md](MAINTAINERS.md),
 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), [SECURITY.md](SECURITY.md), [DCO](DCO),
 [CHANGELOG.md](CHANGELOG.md), and [AGENTS.md](AGENTS.md). Commits follow Conventional Commits,
-one thing per commit, signed off (`git commit -s`), and must pass `sh hack/ci.sh` locally. A
-licence file lands when the repository goes public ([DR-003](docs/decisions/DR-003-open-source-scope-and-contracts.md)).
+one thing per commit, signed off (`git commit -s`), and must pass `sh hack/ci.sh` locally.
 
 The mascot is a hammerhead. It sees from every side, reports what it saw, and does not tell you what
 it means.

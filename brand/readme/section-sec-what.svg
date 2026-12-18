@@ -5,8 +5,8 @@
     <rect x="0" y="0" width="36" height="2" fill="#f28a4a"/>
     <text x="0" y="23" fill="#f28a4a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="700" letter-spacing="0.8">01</text>
     <text x="23.8" y="23" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5">/</text>
-    <text x="37.8" y="23" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600" letter-spacing="1.2">OPEN-CORE KEEPER &amp; BOUNDED READS</text>
-    <text x="820" y="23" text-anchor="end" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600" letter-spacing="0.8">TIDED.TOML · FETCH-WORKER · MCP</text>
+    <text x="37.8" y="23" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600" letter-spacing="1.2">DISCOVERY ENGINE · ISOLATED KEEPER · BOUNDED MCP</text>
+    <text x="820" y="23" text-anchor="end" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600" letter-spacing="0.8">DISCOVER · FETCH-WORKER · MCP</text>
     <text x="0" y="51" fill="#efe9f2" font-family="Georgia, 'Times New Roman', serif" font-size="21" font-weight="700">What It Does</text>
   </g>
 </svg>
