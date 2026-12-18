@@ -63,11 +63,16 @@ func featuresCommand(args []string, stdout io.Writer) error {
 	return err
 }
 
-// gateCommand implements `tided gate -graph PATH [-compare PATH] [-output ID]... [-drifted-only] [-project P] [-module M] [-bin PATH]`.
+// gateCommand implements `tided gate -graph PATH [-input PATH|-] [-compare PATH] [-output ID]... [-drifted-only] [-project P] [-module M] [-bin PATH]`.
 func gateCommand(args []string, stdout io.Writer) error {
+	return gateCommandWithStdin(args, os.Stdin, stdout)
+}
+
+func gateCommandWithStdin(args []string, stdin io.Reader, stdout io.Writer) error {
 	fs := flag.NewFlagSet("gate", flag.ContinueOnError)
 	project := fs.String("project", projectDefault(), "project name (empty for all projects)")
 	module := fs.String("module", "", "optional module name within the project")
+	inputPath := fs.String("input", "", "optional FeatureRow JSONL file path (or '-' for stdin, e.g. from `tided discover -features`)")
 	graphPath := fs.String("graph", "", "path to a graphula/v1 JSON policy graph (required)")
 	comparePath := fs.String("compare", "", "optional second graphula/v1 JSON graph for drift comparison")
 	driftedOnly := fs.Bool("drifted-only", false, "when -compare is set, emit only records that drifted")
@@ -85,7 +90,22 @@ func gateCommand(args []string, stdout io.Writer) error {
 		return errors.New("gate requires -graph <path>")
 	}
 
-	rows, err := policy.ExtractRows(*project, *module)
+	var rows []policy.FeatureRow
+	var err error
+	if in := strings.TrimSpace(*inputPath); in != "" {
+		if in == "-" {
+			rows, err = policy.ParseJSONL(stdin)
+		} else {
+			f, oerr := os.Open(in)
+			if oerr != nil {
+				return fmt.Errorf("open feature input %q: %w", in, oerr)
+			}
+			defer f.Close()
+			rows, err = policy.ParseJSONL(f)
+		}
+	} else {
+		rows, err = policy.ExtractRows(*project, *module)
+	}
 	if err != nil {
 		return err
 	}

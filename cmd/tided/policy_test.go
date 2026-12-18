@@ -105,4 +105,21 @@ func TestFeaturesAndGateCommands(t *testing.T) {
 	if len(projParams) != 2 {
 		t.Fatalf("expected exactly 2 projected params, got %#v", projParams)
 	}
+
+	// 4. `tided gate -input -` reads FeatureRow JSONL from stdin and rejects malformed JSONL.
+	if err := gateCommandWithStdin([]string{"-graph", graphPath, "-input", "-"}, strings.NewReader("{bad json\n"), &gateBuf); err == nil || !strings.Contains(err.Error(), "line 1") {
+		t.Fatalf("expected line-numbered malformed JSONL error, got: %v", err)
+	}
+	fakeBin := filepath.Join(home, "fake-graphula.sh")
+	if err := os.WriteFile(fakeBin, []byte("#!/bin/sh\ncat >/dev/null\nprintf '{\"schema\":\"graphula/v1\",\"items\":[{\"id\":\"probe-1\",\"outputs\":{\"action\":{\"type\":\"sym\",\"sym\":\"run_relocate\"}}}]}\\n'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var pipeOut bytes.Buffer
+	inRow := `{"id":"probe-1","circumstances":{"representation":"http_html","coverage_status":"complete"},"params":{"scripts_count":"1","components_emitted":"2"}}` + "\n"
+	if err := gateCommandWithStdin([]string{"-graph", graphPath, "-input", "-", "-bin", fakeBin, "-output", "action"}, strings.NewReader(inRow), &pipeOut); err != nil {
+		t.Fatalf("gateCommandWithStdin -input -: %v", err)
+	}
+	if !strings.Contains(pipeOut.String(), `"run_relocate"`) {
+		t.Fatalf("unexpected piped gate output: %s", pipeOut.String())
+	}
 }

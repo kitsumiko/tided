@@ -101,6 +101,43 @@ type GateOptions struct {
 	Timeout     time.Duration
 }
 
+// ParseJSONL decodes newline-delimited FeatureRow JSON records from r under a bounded 4 MiB ceiling.
+// Blank lines are ignored; malformed JSON lines fail closed with the 1-based line number.
+func ParseJSONL(r io.Reader) ([]FeatureRow, error) {
+	raw, err := io.ReadAll(io.LimitReader(r, MaxGateStdoutBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read feature JSONL: %w", err)
+	}
+	if len(raw) > MaxGateStdoutBytes {
+		return nil, fmt.Errorf("feature JSONL exceeds %d-byte ceiling", MaxGateStdoutBytes)
+	}
+	var rows []FeatureRow
+	for idx, ln := range strings.Split(string(raw), "\n") {
+		s := strings.TrimSpace(ln)
+		if s == "" {
+			continue
+		}
+		var row FeatureRow
+		if err := json.Unmarshal([]byte(s), &row); err != nil {
+			return nil, fmt.Errorf("feature JSONL line %d: %w", idx+1, err)
+		}
+		if strings.TrimSpace(row.ID) == "" {
+			return nil, fmt.Errorf("feature JSONL line %d: missing id", idx+1)
+		}
+		if row.Circumstances == nil {
+			row.Circumstances = map[string]string{}
+		}
+		if row.Params == nil {
+			row.Params = map[string]*string{}
+		}
+		rows = append(rows, row)
+	}
+	if len(rows) == 0 {
+		return nil, errors.New("feature JSONL input contains no rows")
+	}
+	return rows, nil
+}
+
 // RunBatch projects rows to the target graph's declared inputs and invokes an operator-installed
 // external graphula binary inside a stripped-environment, temporary-workdir, bounded-pipe subprocess.
 // Returns the verified JSON bytes emitted on stdout.
