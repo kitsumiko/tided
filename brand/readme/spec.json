@@ -37,6 +37,7 @@
     }
   },
   "nav": [
+    { "label": "Visual Map", "url": "#visual-map", "accent": "coral" },
     { "label": "Quick Start", "url": "#build-and-quick-start", "accent": "cyan" },
     { "label": "Discovery", "url": "./docs/design/discovery.md", "accent": "blue" },
     { "label": "Agents & Skills", "url": "./docs/user/local-models-and-agents.md", "accent": "teal" },
@@ -165,41 +166,16 @@
       "url": "./docs/design/discovery.md",
       "copy_fallback": true
     },
-    "discovery-flow": {
-      "type": "diagram",
-      "variant": "schematic",
-      "title": "COMPOSABLE DISCOVERY & ESCALATION FLOW",
-      "meta": "4 STAGES · STRIPPED-ENV SANDBOX",
-      "caption": "FIG 1 — START FROM A TOPIC OR URL · ROUTE VIA AGENT OR DETERMINISTIC GRAPHULA POLICY",
-      "nodes": [
-        {
-          "title": "SEARCH",
-          "sub": "BYOK · 0 snippets",
-          "accent": "cyan",
-          "arrow_label": "SEEDS"
-        },
-        {
-          "title": "DISCOVER",
-          "sub1": "probe · surface",
-          "sub2": "relocate · dig",
-          "accent": "blue",
-          "highlight": true,
-          "arrow_label": "JSONL"
-        },
-        {
-          "title": "GATE",
-          "sub": "Graphula or Agent",
-          "accent": "amber",
-          "arrow_label": "TOML"
-        },
-        {
-          "title": "KEEPER + MCP",
-          "sub": "304 · sha256",
-          "accent": "teal"
-        }
-      ],
-      "status": "sandbox: $TIDED_HOME & search keys withheld from workers",
-      "status_accent": "teal"
+    "sec-visual-map": {
+      "type": "section",
+      "variant": "monograph",
+      "level": 2,
+      "anchor": "visual-map",
+      "index": "01B",
+      "eyebrow": "ANIMATED SPACE-OCEAN FLOW MAP · 4 FLOWS",
+      "title": "Visual Discovery Map",
+      "meta": "LIVE SVG · TIDED.IO/MAP",
+      "accent": "coral"
     },
     "capability-grid": {
       "type": "list",

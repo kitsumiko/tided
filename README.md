@@ -4,6 +4,7 @@
 </p>
 
 <p align="center">
+  <a href="#visual-map"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/nav-visual-map.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-visual-map-light.svg"/><img src="./brand/readme/nav-visual-map.svg" alt="Visual Map"/></picture></a>&nbsp;
   <a href="#build-and-quick-start"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/nav-quick-start.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-quick-start-light.svg"/><img src="./brand/readme/nav-quick-start.svg" alt="Quick Start"/></picture></a>&nbsp;
   <a href="./docs/design/discovery.md"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/nav-discovery.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-discovery-light.svg"/><img src="./brand/readme/nav-discovery.svg" alt="Discovery"/></picture></a>&nbsp;
   <a href="./docs/user/local-models-and-agents.md"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/nav-agents-skills.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-agents-skills-light.svg"/><img src="./brand/readme/nav-agents-skills.svg" alt="Agents &amp; Skills"/></picture></a>&nbsp;
@@ -57,11 +58,60 @@ One static Go binary. Apache-2.0 open core with zero cloud account or per-page m
 </details>
 <!-- markframe:block:overview-prose:end -->
 
-<!-- markframe:block:discovery-flow:start -->
+<!-- markframe:block:sec-visual-map:start -->
+<a id="visual-map"></a>
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/diagram-discovery-flow.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/diagram-discovery-flow-light.svg"/><img src="./brand/readme/diagram-discovery-flow.svg" width="100%" alt="COMPOSABLE DISCOVERY &amp; ESCALATION FLOW -- SEARCH → DISCOVER → GATE → KEEPER + MCP"/></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/section-sec-visual-map.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/section-sec-visual-map-light.svg"/><img src="./brand/readme/section-sec-visual-map.svg" width="100%" alt="01B -- Visual Discovery Map"/></picture>
 </p>
-<!-- markframe:block:discovery-flow:end -->
+<!-- markframe:block:sec-visual-map:end -->
+
+<details open>
+<summary><strong>Flow 1 · Topic → Feed</strong> — BYOK seed search → <code>discover-worker</code> → Surface Radar → Lenses → <code>tided.toml</code> &amp; MCP</summary>
+
+<p align="center">
+  <a href="https://tided.io/map">
+    <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/map/flow-topic.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/map/flow-topic-light.svg"/><img src="./brand/map/flow-topic.svg" width="100%" alt="TIDED Discovery Engine — Topic to Feed animated Space-Ocean flow map"/></picture>
+  </a>
+</p>
+
+</details>
+
+<details>
+<summary><strong>Flow 2 · Crack Thin SPA</strong> — Direct JS portal URL → <code>discover-worker</code> (+ optional Rust CDP seam) → Surface Radar → MCP</summary>
+
+<p align="center">
+  <a href="https://tided.io/map">
+    <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/map/flow-spa.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/map/flow-spa-light.svg"/><img src="./brand/map/flow-spa.svg" width="100%" alt="TIDED Discovery Engine — Crack Thin SPA animated Space-Ocean flow map"/></picture>
+  </a>
+</p>
+
+</details>
+
+<details>
+<summary><strong>Flow 3 · Recover 404</strong> — Broken <code>.shtml</code> link → <code>discover-worker</code> → 404 Relocation (Score 79 #1) → <code>tided.toml</code></summary>
+
+<p align="center">
+  <a href="https://tided.io/map">
+    <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/map/flow-relocate.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/map/flow-relocate-light.svg"/><img src="./brand/map/flow-relocate.svg" width="100%" alt="TIDED Discovery Engine — Recover 404 animated Space-Ocean flow map"/></picture>
+  </a>
+</p>
+
+</details>
+
+<details>
+<summary><strong>Flow 4 · Bounded Dig</strong> — Portal URL → <code>discover-worker</code> (+ optional browser seam) → Bounded Deep Dig (245 ZIP/PDF leads) → MCP</summary>
+
+<p align="center">
+  <a href="https://tided.io/map">
+    <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/map/flow-dig.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/map/flow-dig-light.svg"/><img src="./brand/map/flow-dig.svg" width="100%" alt="TIDED Discovery Engine — Bounded Dig animated Space-Ocean flow map"/></picture>
+  </a>
+</p>
+
+</details>
+
+<p align="center">
+  <sub>Expand any flow tab above for its live animated SVG, or <a href="https://tided.io/map"><strong>open the full draggable interactive canvas at tided.io/map ↗</strong></a></sub>
+</p>
 
 <!-- markframe:block:capability-grid:start -->
 <p align="center">
