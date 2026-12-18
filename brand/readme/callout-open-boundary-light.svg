@@ -8,8 +8,8 @@
     <line x1="124" y1="12" x2="124" y2="72" stroke="#e3e4e8" stroke-width="1"/>
     <text x="142" y="27" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="600">Complete local open-source substrate — zero capability gates (DR-003)</text>
     <text x="820" y="27" text-anchor="end" fill="#4a2150" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600" letter-spacing="0.6">READ DR-003 ↗</text>
-    <text x="142" y="49" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">Every feature compiled into this repository runs locally with zero accounts, keys, or per-page metering. Budgets</text>
-    <text x="142" y="68" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">enforce user-configured safety ceilings, never billing.</text>
+    <text x="142" y="49" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">Every feature compiled into this repository runs locally under Apache-2.0 with zero accounts or per-page</text>
+    <text x="142" y="68" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">metering. Budgets enforce user-configured safety ceilings, never billing.</text>
     <line x1="0" y1="83.5" x2="820" y2="83.5" stroke="#e3e4e8" stroke-width="1"/>
   </g>
 </svg>

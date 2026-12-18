@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="296" viewBox="0 0 860 296" fill="none">
+  <rect x="0.5" y="0.5" width="859" height="295" rx="10" fill="#140e17" stroke="#36253c" stroke-opacity="0.55"/>
+  <g transform="translate(20, 16)">
+    <line x1="0" y1="0.5" x2="398" y2="0.5" stroke="#36253c" stroke-width="1"/>
+    <rect x="0" y="0.0" width="24" height="2" fill="#f28a4a"/>
+    <text x="0" y="24.0" fill="#f28a4a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11" font-weight="700" letter-spacing="0.8">01</text>
+    <text x="28" y="24.0" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700">BYOK Seed Search</text>
+    <rect x="292.5" y="10.5" width="105" height="19" rx="4" fill="#2b1630" stroke="#4f2c56" stroke-opacity="0.75"/>
+    <text x="345.0" y="23.0" text-anchor="middle" fill="#f28a4a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">tided.search/v1</text>
+    <text x="28" y="46.0" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5">Brave, Google CSE, SearXNG, or custom tided-search adapters</text>
+    <text x="28" y="64.0" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5">with SSRF filtering and zero stored snippets.</text>
+    <line x1="422" y1="0.5" x2="820" y2="0.5" stroke="#36253c" stroke-width="1"/>
+    <rect x="422" y="0.0" width="24" height="2" fill="#c084c8"/>
+    <text x="422" y="24.0" fill="#c084c8" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11" font-weight="700" letter-spacing="0.8">02</text>
+    <text x="450" y="24.0" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700">Surface &amp; Thin-SPA Radar</text>
+    <rect x="725.5" y="10.5" width="94" height="19" rx="4" fill="#2b1630" stroke="#4f2c56" stroke-opacity="0.75"/>
+    <text x="772.5" y="23.0" text-anchor="middle" fill="#c084c8" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">-mode surface</text>
+    <text x="450" y="46.0" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5">Diagnoses blank JS shells, ranks seed-matching sitemaps, and</text>
+    <text x="450" y="64.0" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5">verifies official RSS feeds and 304 validators.</text>
+    <line x1="0" y1="90.5" x2="398" y2="90.5" stroke="#36253c" stroke-width="1"/>
+    <rect x="0" y="90.0" width="24" height="2" fill="#e0b24a"/>
+    <text x="0" y="114.0" fill="#e0b24a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11" font-weight="700" letter-spacing="0.8">03</text>
+    <text x="28" y="114.0" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700">404 Relocation Recovery</text>
+    <rect x="298.5" y="100.5" width="99" height="19" rx="4" fill="#2b1630" stroke="#4f2c56" stroke-opacity="0.75"/>
+    <text x="348.0" y="113.0" text-anchor="middle" fill="#e0b24a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">-mode relocate</text>
+    <text x="28" y="136.0" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5">Inspects redirects, 404 body links, parent meta-refresh shims,</text>
+    <text x="28" y="154.0" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5">and sitemaps without silently mutating disk.</text>
+    <line x1="422" y1="90.5" x2="820" y2="90.5" stroke="#36253c" stroke-width="1"/>
+    <rect x="422" y="90.0" width="24" height="2" fill="#b87fbc"/>
+    <text x="422" y="114.0" fill="#b87fbc" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11" font-weight="700" letter-spacing="0.8">04</text>
+    <text x="450" y="114.0" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700">Bounded Multi-Hop Dig</text>
+    <rect x="749.5" y="100.5" width="70" height="19" rx="4" fill="#2b1630" stroke="#4f2c56" stroke-opacity="0.75"/>
+    <text x="784.5" y="113.0" text-anchor="middle" fill="#b87fbc" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">-mode dig</text>
+    <text x="450" y="136.0" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5">Prioritizes pagination, main tables, and regex matches while</text>
+    <text x="450" y="154.0" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5">cataloging PDF and ZIP leads without downloading.</text>
+    <line x1="0" y1="180.5" x2="398" y2="180.5" stroke="#36253c" stroke-width="1"/>
+    <rect x="0" y="180.0" width="24" height="2" fill="#7fcf8e"/>
+    <text x="0" y="204.0" fill="#7fcf8e" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11" font-weight="700" letter-spacing="0.8">05</text>
+    <text x="28" y="204.0" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700">Atomic Probe + Graphula Gate</text>
+    <rect x="315.5" y="190.5" width="82" height="19" rx="4" fill="#2b1630" stroke="#4f2c56" stroke-opacity="0.75"/>
+    <text x="356.5" y="203.0" text-anchor="middle" fill="#7fcf8e" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">-mode probe</text>
+    <text x="28" y="226.0" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5">Single-URL probe classifies robots.txt WAF HTML challenges</text>
+    <text x="28" y="244.0" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5">and pipes null-honest rows into Graphula.</text>
+    <line x1="422" y1="180.5" x2="820" y2="180.5" stroke="#36253c" stroke-width="1"/>
+    <rect x="422" y="180.0" width="24" height="2" fill="#e86f5c"/>
+    <text x="422" y="204.0" fill="#e86f5c" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11" font-weight="700" letter-spacing="0.8">06</text>
+    <text x="450" y="204.0" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700">Pluggable Browser &amp; MCP Seams</text>
+    <rect x="731.5" y="190.5" width="88" height="19" rx="4" fill="#2b1630" stroke="#4f2c56" stroke-opacity="0.75"/>
+    <text x="775.5" y="203.0" text-anchor="middle" fill="#e86f5c" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">tided-driver</text>
+    <text x="450" y="226.0" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5">Snap Chrome, Playwright, or Rust/Zig CDP headless engines</text>
+    <text x="450" y="244.0" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5">into tided-driver while MCP stays read-only.</text>
+  </g>
+</svg>

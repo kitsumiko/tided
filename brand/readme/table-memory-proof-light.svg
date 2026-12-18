@@ -61,6 +61,6 @@
     <rect x="718.0" y="243" width="88" height="6" rx="3" fill="#e3e4e8" fill-opacity="0.45"/>
     <rect x="718.0" y="243" width="32" height="6" rx="3" fill="#2a6334"/>
     <line x1="0" y1="267.75" x2="820" y2="267.75" stroke="#1b1523" stroke-opacity="0.72" stroke-width="1.5"/>
-    <text x="14" y="289" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="0.4">TABLE 1 — LIVE EXTERNAL FACTS (QWEN3-30B-A3B CPU, 24 ROWS/ARM) · BOUNDED READS BEAT STALE MEMORY</text>
+    <text x="14" y="289" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="0.4">TABLE 2 — LIVE EXTERNAL FACTS (QWEN3-30B-A3B CPU, 24 ROWS/ARM) · BOUNDED READS BEAT STALE MEMORY</text>
   </g>
 </svg>

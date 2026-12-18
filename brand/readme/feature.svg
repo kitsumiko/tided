@@ -14,7 +14,7 @@
     <rect width="860" height="244" fill="#1f1623"/>
     <rect x="0" y="0" width="4" height="244" fill="url(#leftBar)"/>
 
-    <text x="28" y="34" fill="#f28a4a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.4">OPEN DISCOVERY &amp; KEEPER SUBSTRATE  ·  DR-001 · DR-003 · DR-006</text>
+    <text x="28" y="34" fill="#f28a4a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.4">OPEN DISCOVERY &amp; KEEPER SUBSTRATE  ·  APACHE-2.0 · DR-001 · DR-003 · DR-006</text>
 
     <rect x="700" y="16" width="132" height="26" rx="13" fill="#241226" stroke="#4f2c56"/>
     <text x="766" y="33" text-anchor="middle" fill="#f28a4a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">DISCOVERY SPEC ↗</text>

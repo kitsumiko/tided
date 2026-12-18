@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="436" viewBox="0 0 860 436" fill="none">
+  <rect x="0.5" y="0.5" width="859" height="435" rx="10" fill="#ffffff" stroke="#e3e4e8" stroke-opacity="0.55"/>
+  <g transform="translate(20, 16)">
+    <line x1="0" y1="0.75" x2="820" y2="0.75" stroke="#1b1523" stroke-opacity="0.72" stroke-width="1.5"/>
+    <rect x="0" y="0" width="32" height="2" fill="#b33505"/>
+    <text x="0.0" y="24" text-anchor="start" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">PATH</text>
+    <text x="280.0" y="24" text-anchor="start" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">ROLE</text>
+    <text x="528.0" y="24" text-anchor="start" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">HIGHLIGHTS</text>
+    <line x1="0" y1="35.5" x2="820" y2="35.5" stroke="#c4c6cc" stroke-width="1"/>
+    <text x="0.0" y="62" text-anchor="start" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">cmd/ · internal/</text>
+    <text x="280.0" y="62" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Static Go CLI, daemon &amp; workers</text>
+    <text x="528.0" y="62" text-anchor="start" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="400">discover, search, pagecomp, fetch, mcp</text>
+    <line x1="0" y1="78.5" x2="820" y2="78.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="0.0" y="104" text-anchor="start" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">skills/tided-discover/</text>
+    <text x="280.0" y="104" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Portable open Agent Skill</text>
+    <text x="528.0" y="104" text-anchor="start" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="400">Claude Code, Codex &amp; Antigravity</text>
+    <line x1="0" y1="120.5" x2="820" y2="120.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="0.0" y="146" text-anchor="start" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">examples/policy-gate/</text>
+    <text x="280.0" y="146" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Graphula 3-valued graphs</text>
+    <text x="528.0" y="146" text-anchor="start" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="400">discovery-escalation &amp; capture</text>
+    <line x1="0" y1="162.5" x2="820" y2="162.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="0.0" y="188" text-anchor="start" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">examples/crawler-core-template/</text>
+    <text x="280.0" y="188" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Runnable extension pack</text>
+    <text x="528.0" y="188" text-anchor="start" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="400">template-search &amp; template-driver</text>
+    <line x1="0" y1="204.5" x2="820" y2="204.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="0.0" y="230" text-anchor="start" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">docs/design/</text>
+    <text x="280.0" y="230" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Subsystem wire contracts</text>
+    <text x="528.0" y="230" text-anchor="start" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="400">discovery, drivers, pagecomp, gates</text>
+    <line x1="0" y1="246.5" x2="820" y2="246.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="0.0" y="272" text-anchor="start" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">docs/user/</text>
+    <text x="280.0" y="272" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Operator &amp; local-HF guides</text>
+    <text x="528.0" y="272" text-anchor="start" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="400">local-models, extending, grounding</text>
+    <line x1="0" y1="288.5" x2="820" y2="288.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="0.0" y="314" text-anchor="start" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">harness/</text>
+    <text x="280.0" y="314" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Zero-dep local proof loop</text>
+    <text x="528.0" y="314" text-anchor="start" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="400">toolcalls.py &amp; 5-arm benchmark</text>
+    <line x1="0" y1="330.5" x2="820" y2="330.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="0.0" y="356" text-anchor="start" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">hack/ci.sh · acceptance/</text>
+    <text x="280.0" y="356" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Single local commit gate</text>
+    <text x="528.0" y="356" text-anchor="start" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="400">brand, vet, 3-OS, -race, M0–M2.8</text>
+    <line x1="0" y1="372.75" x2="820" y2="372.75" stroke="#1b1523" stroke-opacity="0.72" stroke-width="1.5"/>
+    <text x="0" y="394" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="0.4">TABLE 3 — CLEAN-ROOM REPOSITORY STRUCTURE · 14 GO PACKAGES + PORTABLE SKILLS &amp; GATES</text>
+  </g>
+</svg>

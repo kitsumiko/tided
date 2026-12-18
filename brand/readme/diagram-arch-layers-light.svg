@@ -2,7 +2,7 @@
   <rect x="0.5" y="0.5" width="859" height="319" rx="10" fill="#ffffff" stroke="#e3e4e8" stroke-opacity="0.55"/>
   <g transform="translate(20, 16)">
     <rect x="0.5" y="0.5" width="819" height="34" rx="6" fill="#f0f1f4" stroke="#e3e4e8"/>
-    <text x="14" y="21" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="0.8">TIDED · OPEN-CORE ARCHITECTURE</text>
+    <text x="14" y="21" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="0.8">TIDED · ISOLATED ARCHITECTURE STACK</text>
     <text x="806" y="21" text-anchor="end" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600" letter-spacing="0.8">3 TIERS</text>
     <rect x="0.5" y="48.5" width="819" height="53" rx="6" fill="#f0f1f4" fill-opacity="0.55" stroke="#e3e4e8"/>
     <rect x="0.5" y="56" width="2.5" height="38" rx="1" fill="#b33505"/>
@@ -62,6 +62,6 @@
     <rect x="594.5" y="203.5" width="129.0" height="31" rx="5" fill="#f6f5f8" stroke="#c4c6cc"/>
     <text x="659.0" y="223" text-anchor="middle" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">Graphula gate</text>
     <line x1="0" y1="256.5" x2="820" y2="256.5" stroke="#e3e4e8" stroke-width="1"/>
-    <text x="14" y="278" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="0.4">FIG 1 — THREE ISOLATED LAYERS FROM BOUNDED DISCOVERY TO STAMPED AGENT READS</text>
+    <text x="14" y="278" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="0.4">FIG 2 — THREE DECOUPLED LAYERS SEPARATING DISCOVERY, SANDBOXED FETCHING, AND READ AUTHORITY</text>
   </g>
 </svg>
