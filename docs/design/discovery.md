@@ -56,7 +56,7 @@ tided discover -project <name> -module <name> [flags]
 
 | Flag | Default | Bounds / Behavior |
 |---|---|---|
-| `-mode` | `surface` | `surface` (map authoritative endpoints), `relocate` (recover moved/404 target), `dig` (goal-directed bounded descent) |
+| `-mode` | `surface` | `probe` (atomic 1-URL observation, zero recursive fetches), `surface` (map authoritative endpoints), `relocate` (recover moved/404 target), `dig` (goal-directed bounded descent) |
 | `-query` | `""` | Optional topic/keyword query (`<=512` bytes) to find ephemeral seed URLs via `-search` before probing |
 | `-search` | `""` | BYOK search provider for `-query`: `brave`, `google` (`google-cse`), `searxng`, or strict external slug (`tided-search-<slug>`) |
 | `-search-limit` | `5` | Maximum validated seed URLs passed from `-query` into discovery (`1`..`20` hard ceiling) |
@@ -74,6 +74,26 @@ tided discover -project <name> -module <name> [flags]
 | `-artifact-ext` | `""` | Optional comma-separated target extensions (for example `.pdf,.zip,.xml,.json`) recorded as artifact leads without pulling multi-MB binaries into text |
 | `-driver` | `http` | Built-in `http`, built-in `chrome` (fails closed when absent), or strict external driver slug (`^[a-z0-9][a-z0-9_-]{0,31}$`) |
 | `-timeout` | `60s` | Total wall-clock budget for the discovery run (`5s`..`300s`) |
+
+### 3.0 Atomic Single-URL Probe (`-mode probe`) & Composable Escalation
+
+When an operator, external agent (Claude Code, Codex, Antigravity, or a local model), or formula
+policy gate wants to choose its own escalation path instead of running TIDED's built-in maneuvers:
+
+1. **Strictly 1 `/robots.txt` + 1 target fetch:** `-mode probe` never expands sitemaps, never probes
+   conventional feeds, never walks parent directories on `404`, and never descends child links.
+2. **Honest `robots.txt` outcome telemetry:** `robots` reports `status`, `content_type`, and
+   `outcome` (`explicit_allow`, `explicit_disallow`, `absent`, `html_non_robots`, `http_error`,
+   `network_error`) so WAF HTML challenge pages or `403`/`5xx` errors on `/robots.txt` are never
+   confused with an explicit `Disallow:` rule or a clean allow.
+3. **Stateless formulaic piping (`tided gate -input -`):** pipe null-honest probe features straight
+   into an external `graphula` binary using
+   [examples/policy-gate/discovery-escalation.graphula.json](../../examples/policy-gate/discovery-escalation.graphula.json):
+
+```sh
+tided discover -mode probe -features https://example.org/app/collection/USCODE \
+  | tided gate -input - -graph examples/policy-gate/discovery-escalation.graphula.json -output action
+```
 
 ### 3.1 Mode 1 — Surface Discovery (`-mode surface`)
 

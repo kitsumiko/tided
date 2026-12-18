@@ -120,7 +120,11 @@ open-source projects into TIDED's open contracts:
 Skills stay decoupled from the keeper daemon so agents never gain crawl or store-write privileges
 through a read endpoint:
 
-- Start from [examples/crawler-core-template/skills/template-skill.md](../../examples/crawler-core-template/skills/template-skill.md).
+- Install the portable multi-agent discovery & self-healing skill at
+  [skills/tided-discover/SKILL.md](../../skills/tided-discover/SKILL.md) (works verbatim across
+  Claude Code, Codex, and Antigravity; see [docs/user/local-models-and-agents.md](local-models-and-agents.md)
+  for local Hugging Face / Ollama / `llama-server` / vLLM wiring) or start from
+  [examples/crawler-core-template/skills/template-skill.md](../../examples/crawler-core-template/skills/template-skill.md).
 - Connect Claude Code, Cursor, Codex, or a local model (`harness/toolcalls.py`) to `tided mcp`
   inside any project directory with a `tided.toml`.
 - Every read returns `fresh_as_of`, `changed_since`, `stale`, `sha256`, `source`, `content_type`,
@@ -131,6 +135,8 @@ through a read endpoint:
 - Export deterministic JSONL features from any stored project:
   `tided features [-project P] [-module M] [-graph PATH]`.
 - Evaluate or diff policy revisions with an operator-installed `graphula` binary:
-  `tided gate -graph examples/policy-gate/escalation.graphula.json [-compare v2.json] -output decision`.
+  `tided gate -graph examples/policy-gate/escalation.graphula.json [-compare v2.json] -output decision`,
+  or pipe stateless atomic discovery probes directly:
+  `tided discover -mode probe -features <url> | tided gate -input - -graph examples/policy-gate/discovery-escalation.graphula.json -output action`.
 - See [docs/design/formula-policy-gates.md](../design/formula-policy-gates.md) and
   [examples/policy-gate/](../../examples/policy-gate/).
