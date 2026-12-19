@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -94,6 +95,7 @@ type State struct {
 	InvalidatedBy       string    `json:"invalidated_by,omitempty"`
 	EventSeq            uint64    `json:"event_seq,omitempty"`
 	Versions            int       `json:"versions"` // versions written since the module was added; retention does not lower it
+	Failures            int       `json:"failures,omitempty"`
 	ConsecutiveFailures int       `json:"consecutive_failures,omitempty"`
 	Errors              []string  `json:"errors,omitempty"`
 	ETag                string    `json:"etag,omitempty"`
@@ -394,7 +396,47 @@ func putState(project, name string, s State) error {
 	return writeJSON(filepath.Join(moduleDir(project, name), "state.json"), s)
 }
 
-// RecordAttempt notes a fetch attempt; err != nil appends to the error list (kept to the last 5).
+// Retry backoff for failing modules (docs/DESIGN.md §3: "backoff on errors"). DESIGN names no
+// numbers, so these are conservative defaults: the first retry waits min(schedule, backoffBase),
+// each further consecutive failure doubles the wait, the wait never exceeds max(schedule,
+// backoffCap), and every wait is spread by ±backoffJitter so modules that fail together do not
+// retry together. News modules keep their own retry timing (RecordDeferredAttempt).
+const (
+	backoffBase   = 30 * time.Second
+	backoffCap    = time.Hour
+	backoffJitter = 0.2
+)
+
+// jitterFn returns a value in [0, 1); tests replace it to make delays deterministic.
+var jitterFn = rand.Float64
+
+// backoffDelay returns the wait before the next attempt after the given number of consecutive
+// failures (failures >= 1), for a module with the given schedule. r in [0, 1) picks the jitter.
+func backoffDelay(schedule time.Duration, failures int, r float64) time.Duration {
+	base := backoffBase
+	if schedule > 0 && schedule < base {
+		base = schedule
+	}
+	limit := backoffCap
+	if schedule > limit {
+		limit = schedule
+	}
+	d := base
+	for i := 1; i < failures && d < limit; i++ {
+		d *= 2
+	}
+	if d > limit {
+		d = limit
+	}
+	d = time.Duration(float64(d) * (1 - backoffJitter + 2*backoffJitter*r))
+	if d > limit {
+		d = limit
+	}
+	return d
+}
+
+// RecordAttempt notes a fetch attempt; err != nil appends to the error list (kept to the last 5)
+// and, except for news modules, schedules the next attempt with capped exponential backoff.
 func RecordAttempt(project, name string, err error) {
 	unlock, lerr := lockState(project, name)
 	if lerr != nil {
@@ -403,12 +445,18 @@ func RecordAttempt(project, name string, err error) {
 	defer unlock()
 
 	s := GetState(project, name)
-	s.LastAttempt = time.Now().UTC()
+	now := time.Now().UTC()
+	s.LastAttempt = now
 	if err != nil {
 		s.ConsecutiveFailures++
-		s.Errors = append(s.Errors, time.Now().UTC().Format(time.RFC3339)+" "+err.Error())
+		s.Errors = append(s.Errors, now.Format(time.RFC3339)+" "+err.Error())
 		if len(s.Errors) > 5 {
 			s.Errors = s.Errors[len(s.Errors)-5:]
+		}
+		if m, gerr := Get(project, name); gerr != nil || m.Shape != "news" {
+			schedule, _ := time.ParseDuration(m.Schedule)
+			s.Failures++
+			s.NextAttempt = now.Add(backoffDelay(schedule, s.Failures, jitterFn()))
 		}
 	}
 	_ = putState(project, name, s)
@@ -497,6 +545,7 @@ func PutFilesWithMeta(project, name string, files []File, meta PutMeta) (changed
 	}
 	s.NextAttempt = time.Time{}
 	s.LastAttempt, s.LastSuccess, s.FreshAsOf = now, now, now
+	s.Failures = 0
 	s.ConsecutiveFailures = 0
 	s.Errors = nil
 	s.ContentRootSHA256 = idx.ContentRootSHA256
@@ -537,6 +586,7 @@ func TouchNotModified(project, name, etag, lastModified string) error {
 	s := GetState(project, name)
 	s.NextAttempt = time.Time{}
 	s.LastAttempt, s.LastSuccess, s.FreshAsOf = now, now, now
+	s.Failures = 0
 	s.ConsecutiveFailures = 0
 	s.Errors = nil
 	if v := strings.TrimSpace(etag); v != "" {
@@ -715,6 +765,12 @@ func Stale(m Module, s State) bool {
 		return true
 	}
 	return time.Since(s.LastSuccess) > d
+}
+
+// Due reports whether the scheduler should fetch the module now: it is stale/due and not inside a
+// retry delay recorded by a failed attempt.
+func Due(m Module, s State, now time.Time) bool {
+	return IsDue(m, s, now)
 }
 
 // IsDue reports whether the keeper should poll module m at now. Respects [module.freshness]
