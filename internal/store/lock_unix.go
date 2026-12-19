@@ -3,6 +3,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -40,7 +41,13 @@ func LockPath(lockPath string) (func(), error) {
 		mu.Unlock()
 		return nil, err
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+	for {
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX)
+		if !errors.Is(err, syscall.EINTR) {
+			break
+		}
+	}
+	if err != nil {
 		_ = f.Close()
 		mu.Unlock()
 		return nil, fmt.Errorf("lock %s: %w", lockPath, err)
@@ -85,4 +92,14 @@ func LockModule(project, name string) (func(), error) {
 		return nil, fmt.Errorf("module refresh already running: %w", err)
 	}
 	return unlock, nil
+}
+
+// syncDir flushes a directory entry change (a rename) to disk.
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
 }
