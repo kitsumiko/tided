@@ -90,3 +90,6 @@ func LockModule(project, name string) (func(), error) {
 	}
 	return unlock, nil
 }
+
+// syncDir is a no-op on Windows, where a directory cannot be opened for Sync.
+func syncDir(string) error { return nil }
