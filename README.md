@@ -1,6 +1,6 @@
 <!-- markframe:start -->
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/hero.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/hero-light.svg"/><img src="./brand/readme/hero.svg" width="100%" alt="TIDED — Discover. Self-heal. Keep sources current."/></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/hero.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/hero-light.svg"/><img src="./brand/readme/hero.svg" width="100%" alt="TIDED — Keep agent context fresh. Stop it from breaking."/></picture>
 </p>
 
 <p align="center">
@@ -13,8 +13,8 @@
 </p>
 
 <p align="center">
-  <a href="./docs/design/discovery.md">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/feature.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/feature-light.svg"/><img src="./brand/readme/feature.svg" width="100%" alt="Discover first. Self-heal moves. Keep current."/></picture>
+  <a href="./docs/DESIGN.md">
+    <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/feature.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/feature-light.svg"/><img src="./brand/readme/feature.svg" width="100%" alt="Fresh context on your machine. Modular core underneath."/></picture>
   </a>
 </p>
 
@@ -32,28 +32,28 @@
 <!-- markframe:block:overview-prose:start -->
 <a id="what-it-does"></a>
 <p align="center">
-  <a href="./docs/design/discovery.md">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/prose-overview-prose.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/prose-overview-prose-light.svg"/><img src="./brand/readme/prose-overview-prose.svg" width="100%" alt="What TIDED Does -- Peel messy portals down to clean feeds before burning a browser or token window."/></picture>
+  <a href="./docs/DESIGN.md">
+    <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/prose-overview-prose.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/prose-overview-prose-light.svg"/><img src="./brand/readme/prose-overview-prose.svg" width="100%" alt="What TIDED Does -- Keep your agents' and pipelines' context fresh — without monolithic brittle scraping."/></picture>
   </a>
 </p>
 
 <details>
 <summary>Copy text</summary>
 
-### [§ 01 · What TIDED Does](./docs/design/discovery.md)
+### [§ 01 · What TIDED Does](./docs/DESIGN.md)
 
 <sub>**METHODOLOGY**</sub>
 
-**Peel messy portals down to clean feeds before burning a browser or token window.**
+**Keep your agents' and pipelines' context fresh — without monolithic brittle scraping.**
 
-Start from a topic, a portal URL, or a broken 404 link. TIDED discovers the lowest-noise authoritative surface underneath, tracks only real changes via hop-0 conditional GETs, and serves bounded stamped slices to every agent on your machine.
+TIDED runs locally as a modular Go core (modes, HTML5 lenses, hop-0 304s, read-only MCP). Built-in polite discovery finds clean feeds behind thin JS portals and recovers broken 404 links so your context stays alive.
 
 One static Go binary. Apache-2.0 open core with zero cloud account or per-page metering.
 
-- **Anti-scraping discovery** — Cracks thin JS shells to official RSS, sitemaps, and download indexes.
-- **Self-healing 404 recovery** — Traces redirects, 404 bodies, and parent refreshes with SHA-256 proof.
-- **Null-honest 3-valued signals** — Exports JSON null for unobserved lenses and classifies robots.txt WAF blocks.
-- **Shared truth plane** — One local daemon keeps tided.toml fresh across Claude, Codex, Antigravity & HF.
+- **Fresh bounded context** — Serves stamped slices (sha256, fresh_as_of) over read-only MCP at &lt;2:1 token spread.
+- **Modular core, not scraping** — Composes modes, HTML5 byte-span lenses, pluggable drivers, and Graphula gates.
+- **Stops context from breaking** — Cracks thin JS shells to official RSS/sitemaps and recovers 404 moves without silent edits.
+- **Shared local truth plane** — One tided.toml daemon keeps Claude Code, Codex, Antigravity & local HF aligned.
 
 </details>
 <!-- markframe:block:overview-prose:end -->

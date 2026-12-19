@@ -3,7 +3,7 @@
   "extends": "../theme.json",
   "hero": {
     "wordmark": "TIDED",
-    "eyebrow": "OPEN-CORE DISCOVERY ENGINE  ·  LOCAL DAEMON & MCP",
+    "eyebrow": "FRESH CONTEXT ENGINE  ·  MODULAR CORE & MCP",
     "mark": {
       "svg_file": "../hammerhead-animated.svg",
       "preserve_colors": true,
@@ -13,23 +13,23 @@
       "tile_border": "#8d5d88"
     },
     "headline": [
-      "Discover. Self-heal.",
-      "Keep sources current."
+      "Keep agent context fresh.",
+      "Stop it from breaking."
     ],
     "subtitle": [
-      "Find authoritative feeds & docs behind JS portals, recover 404 moves,",
-      "and serve bounded, stamped reads across every local & cloud agent."
+      "A modular local core (modes, HTML5 lenses, hop-0 304s, bounded MCP)",
+      "with built-in discovery & self-healing when sources move or hide."
     ],
-    "alt": "TIDED — Discover. Self-heal. Keep sources current.",
+    "alt": "TIDED — Keep agent context fresh. Stop it from breaking.",
     "chips": [
-      { "label": "Single Go Binary", "accent": "cyan" },
-      { "label": "BYOK Discovery", "accent": "blue" },
-      { "label": "Bounded MCP", "accent": "teal" }
+      { "label": "Apache-2.0", "accent": "teal" },
+      { "label": "Modular Core", "accent": "cyan" },
+      { "label": "Bounded MCP", "accent": "blue" }
     ],
     "schematic": {
-      "title": "DISCOVER · HEAL · KEEP",
-      "left": { "title": "DISCOVER", "sub": "probe · dig" },
-      "center": { "title": "KEEPER", "sub1": "fetch-worker", "sub2": "304 · sha256" },
+      "title": "CORE · HEAL · MCP",
+      "left": { "title": "MODES", "sub": "lenses · heal" },
+      "center": { "title": "CORE", "sub1": "fetch-worker", "sub2": "304 · sha256" },
       "right": { "title": "MCP", "sub": "bounded" },
       "status": "robots: verified  ·  budget: enforced",
       "status_accent": "teal",
@@ -45,47 +45,47 @@
     { "label": "tided.io", "url": "https://tided.io", "accent": "amber" }
   ],
   "feature": {
-    "eyebrow": "OPEN DISCOVERY & KEEPER SUBSTRATE  ·  APACHE-2.0 · DR-001 · DR-003 · DR-006",
-    "cta": "DISCOVERY SPEC ↗",
-    "url": "./docs/design/discovery.md",
-    "title": "Discover first. Self-heal moves. Keep current.",
-    "lead": "Surface-down discovery, null-honest HTML5 lenses, and isolated subprocess workers.",
+    "eyebrow": "FRESH-CONTEXT KEEPER & MODULAR CORE  ·  APACHE-2.0 · DR-003 · DR-006",
+    "cta": "ARCHITECTURE & DOCS ↗",
+    "url": "./docs/DESIGN.md",
+    "title": "Fresh context on your machine. Modular core underneath.",
+    "lead": "Modes, HTML5 lenses, hop-0 304s, and built-in discovery that heals broken sources.",
     "lead_emphasis": "Complete locally for any developer or agent: Apache-2.0, clean-room, static Go.",
     "pillars": [
       {
-        "label": "01  DISCOVER",
-        "accent": "cyan",
+        "label": "01  FRESH CONTEXT",
+        "accent": "teal",
         "lines": [
-          "BYOK seed search, thin-SPA",
-          "feed probes, 404 relocate,",
-          "and bounded multi-hop dig."
+          "Hop-0 304 sync, sha256",
+          "provenance, and bounded",
+          "MCP reads (fresh_as_of)."
         ]
       },
       {
         "label": "02  MODULAR CORE",
+        "accent": "cyan",
+        "lines": [
+          "Modes, HTML5 lenses,",
+          "pluggable Rust/CDP seams,",
+          "and Graphula gates."
+        ]
+      },
+      {
+        "label": "03  SELF-HEALING",
         "accent": "amber",
         "lines": [
-          "Pluggable JSON search &",
-          "Rust/CDP browser drivers,",
-          "HTML5 spans & redirects."
+          "Cracks thin JS shells to",
+          "official feeds, recovers",
+          "404s, and bounds digs."
         ]
       },
       {
-        "label": "03  PROVENANCE",
+        "label": "04  MULTI-AGENT",
         "accent": "blue",
         "lines": [
-          "Every read envelope",
-          "carries sha256, source,",
-          "and fresh_as_of stamps."
-        ]
-      },
-      {
-        "label": "04  POLICY & MCP",
-        "accent": "teal",
-        "lines": [
-          "Bounded MCP reads plus",
-          "stateless Graphula gates",
-          "and portable Agent Skill."
+          "One tided.toml & SKILL.md",
+          "for Claude, Codex, local",
+          "HF, and Antigravity."
         ]
       }
     ]
@@ -155,15 +155,15 @@
         "detail": "zero runtime deps",
         "accent": "teal"
       },
-      "lead": "Peel messy portals down to clean feeds before burning a browser or token window.",
-      "body": "Start from a topic, a portal URL, or a broken 404 link. TIDED discovers the lowest-noise authoritative surface underneath, tracks only real changes via hop-0 conditional GETs, and serves bounded stamped slices to every agent on your machine.",
+      "lead": "Keep your agents' and pipelines' context fresh — without monolithic brittle scraping.",
+      "body": "TIDED runs locally as a modular Go core (modes, HTML5 lenses, hop-0 304s, read-only MCP). Built-in polite discovery finds clean feeds behind thin JS portals and recovers broken 404 links so your context stays alive.",
       "points": [
-        { "label": "Anti-scraping discovery", "text": "Cracks thin JS shells to official RSS, sitemaps, and download indexes.", "accent": "cyan" },
-        { "label": "Self-healing 404 recovery", "text": "Traces redirects, 404 bodies, and parent refreshes with SHA-256 proof.", "accent": "amber" },
-        { "label": "Null-honest 3-valued signals", "text": "Exports JSON null for unobserved lenses and classifies robots.txt WAF blocks.", "accent": "blue" },
-        { "label": "Shared truth plane", "text": "One local daemon keeps tided.toml fresh across Claude, Codex, Antigravity & HF.", "accent": "teal" }
+        { "label": "Fresh bounded context", "text": "Serves stamped slices (sha256, fresh_as_of) over read-only MCP at <2:1 token spread.", "accent": "teal" },
+        { "label": "Modular core, not scraping", "text": "Composes modes, HTML5 byte-span lenses, pluggable drivers, and Graphula gates.", "accent": "cyan" },
+        { "label": "Stops context from breaking", "text": "Cracks thin JS shells to official RSS/sitemaps and recovers 404 moves without silent edits.", "accent": "amber" },
+        { "label": "Shared local truth plane", "text": "One tided.toml daemon keeps Claude Code, Codex, Antigravity & local HF aligned.", "accent": "blue" }
       ],
-      "url": "./docs/design/discovery.md",
+      "url": "./docs/DESIGN.md",
       "copy_fallback": true
     },
     "sec-visual-map": {

@@ -99,37 +99,37 @@
     </g>
     <rect x="36.5" y="22.5" width="39" height="41" rx="9.5" stroke="#8d5d88" stroke-opacity="0.85" stroke-width="1"/>
     <text x="86" y="40" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="16" font-weight="700" letter-spacing="0.4">TIDED</text>
-    <text x="86" y="57" fill="#f28a4a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.4">OPEN-CORE DISCOVERY ENGINE  ·  LOCAL DAEMON &amp; MCP</text>
-    <text x="36" y="98" fill="#efe9f2" font-family="Georgia, 'Times New Roman', serif" font-size="29" font-weight="700">Discover. Self-heal.</text>
-    <text x="36" y="131" fill="#efe9f2" font-family="Georgia, 'Times New Roman', serif" font-size="29" font-weight="700">Keep sources current.</text>
-    <text x="36" y="159" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5">Find authoritative feeds &amp; docs behind JS portals, recover 404 moves,</text>
-    <text x="36" y="178" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5">and serve bounded, stamped reads across every local &amp; cloud agent.</text>
+    <text x="86" y="57" fill="#f28a4a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.4">FRESH CONTEXT ENGINE  ·  MODULAR CORE &amp; MCP</text>
+    <text x="36" y="98" fill="#efe9f2" font-family="Georgia, 'Times New Roman', serif" font-size="29" font-weight="700">Keep agent context fresh.</text>
+    <text x="36" y="131" fill="#efe9f2" font-family="Georgia, 'Times New Roman', serif" font-size="29" font-weight="700">Stop it from breaking.</text>
+    <text x="36" y="159" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5">A modular local core (modes, HTML5 lenses, hop-0 304s, bounded MCP)</text>
+    <text x="36" y="178" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5">with built-in discovery &amp; self-healing when sources move or hide.</text>
 
     <g transform="translate(36, 196)">
-      <rect x="0" y="0" width="129" height="24" rx="12" fill="#2b1630" stroke="#36253c"/>
-      <circle cx="14" cy="12" r="3.5" fill="#f28a4a"/>
-      <text x="25" y="16" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500">Single Go Binary</text>
-      <rect x="139" y="0" width="128" height="24" rx="12" fill="#2b1630" stroke="#36253c"/>
-      <circle cx="153" cy="12" r="3.5" fill="#c084c8"/>
-      <text x="164" y="16" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500">BYOK Discovery</text>
-      <rect x="277" y="0" width="117" height="24" rx="12" fill="#2b1630" stroke="#36253c"/>
-      <circle cx="291" cy="12" r="3.5" fill="#7fcf8e"/>
-      <text x="302" y="16" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500">Bounded MCP</text>
+      <rect x="0" y="0" width="100" height="24" rx="12" fill="#2b1630" stroke="#36253c"/>
+      <circle cx="14" cy="12" r="3.5" fill="#7fcf8e"/>
+      <text x="25" y="16" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500">Apache-2.0</text>
+      <rect x="110" y="0" width="111" height="24" rx="12" fill="#2b1630" stroke="#36253c"/>
+      <circle cx="124" cy="12" r="3.5" fill="#f28a4a"/>
+      <text x="135" y="16" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500">Modular Core</text>
+      <rect x="231" y="0" width="117" height="24" rx="12" fill="#2b1630" stroke="#36253c"/>
+      <circle cx="245" cy="12" r="3.5" fill="#c084c8"/>
+      <text x="256" y="16" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500">Bounded MCP</text>
     </g>
     <g transform="translate(528, 38)">
       <rect x="0" y="0" width="296" height="162" rx="12" fill="#1f1623" fill-opacity="0.92" stroke="#36253c"/>
-      <text x="16" y="24" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="1.2">DISCOVER · HEAL · KEEP</text>
+      <text x="16" y="24" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="1.2">CORE · HEAL · MCP</text>
       <line x1="16" y1="34" x2="280" y2="34" stroke="#36253c" stroke-width="1"/>
 
       <rect x="16" y="54" width="76" height="44" rx="8" fill="#241226" stroke="#4f2c56"/>
-      <text x="54" y="73" text-anchor="middle" fill="#f28a4a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">DISCOVER</text>
-      <text x="54" y="88" text-anchor="middle" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10">probe · dig</text>
+      <text x="54" y="73" text-anchor="middle" fill="#f28a4a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">MODES</text>
+      <text x="54" y="88" text-anchor="middle" fill="#c3bbc9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10">lenses · heal</text>
 
       <line x1="92" y1="76" x2="112" y2="76" stroke="#f28a4a" stroke-width="1.5"/>
       <polygon points="112,72 119,76 112,80" fill="#f28a4a"/>
 
       <rect x="120" y="46" width="80" height="60" rx="8" fill="#241226" stroke="url(#spec)" stroke-width="1.5"/>
-      <text x="160" y="70" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="700">KEEPER</text>
+      <text x="160" y="70" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="700">CORE</text>
       <text x="160" y="85" text-anchor="middle" fill="#c084c8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10">fetch-worker</text>
       <text x="160" y="97" text-anchor="middle" fill="#b87fbc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10">304 · sha256</text>
 
