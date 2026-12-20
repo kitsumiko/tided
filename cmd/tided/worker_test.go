@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -197,9 +198,12 @@ func TestWorkerValidatorsAndFetchDue304Isolation(t *testing.T) {
 	origWorker := runFetchWorker
 	t.Cleanup(func() { runFetchWorker = origWorker })
 
+	var callsMu sync.Mutex
 	var calls []fetch.WorkerRequest
 	runFetchWorker = func(_ context.Context, req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		callsMu.Lock()
 		calls = append(calls, req)
+		callsMu.Unlock()
 		if req.ETag == `"v1"` {
 			return fetch.WorkerResponse{
 				FinalURL:     req.Source,
@@ -278,7 +282,9 @@ func TestWorkerValidatorsAndFetchDue304Isolation(t *testing.T) {
 		t.Fatalf("remove versions dir: %v", err)
 	}
 	runFetchWorker = func(_ context.Context, req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		callsMu.Lock()
 		calls = append(calls, req)
+		callsMu.Unlock()
 		if req.ETag != "" || req.LastModified != "" {
 			return fetch.WorkerResponse{
 				FinalURL:     req.Source,

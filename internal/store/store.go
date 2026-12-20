@@ -196,6 +196,21 @@ func readJSON(path string, v any) error {
 
 // Add writes a module manifest. It is an error if the module exists with a different source.
 func Add(m Module) error {
+	if err := validateModule(&m); err != nil {
+		return err
+	}
+	var old Module
+	if err := readJSON(filepath.Join(moduleDir(m.Project, m.Name), "manifest.json"), &old); err == nil && old.Source != m.Source {
+		return fmt.Errorf("module %s/%s exists with source %s", m.Project, m.Name, old.Source)
+	}
+	if err := writeJSON(filepath.Join(moduleDir(m.Project, m.Name), "manifest.json"), m); err != nil {
+		return err
+	}
+	invalidateCatalog(m.Project)
+	return nil
+}
+
+func validateModule(m *Module) error {
 	if m.Project == "" || m.Name == "" || m.Source == "" {
 		return errors.New("module needs project, name and source")
 	}
@@ -341,14 +356,11 @@ func Add(m Module) error {
 			return errors.New("news schedule must be positive")
 		}
 	}
-	var old Module
-	if err := readJSON(filepath.Join(moduleDir(m.Project, m.Name), "manifest.json"), &old); err == nil && old.Source != m.Source {
-		return fmt.Errorf("module %s/%s exists with source %s", m.Project, m.Name, old.Source)
-	}
-	return writeJSON(filepath.Join(moduleDir(m.Project, m.Name), "manifest.json"), m)
+	return nil
 }
 
 // List returns the modules of a project, or of every project when project is empty.
+// Uses per-project catalog.json caches when fresh to avoid O(N) manifest file opens at scale.
 func List(project string) ([]Module, error) {
 	var out []Module
 	projects, _ := os.ReadDir(filepath.Join(Root(), "modules"))
@@ -356,16 +368,15 @@ func List(project string) ([]Module, error) {
 		if !p.IsDir() || (project != "" && p.Name() != project) {
 			continue
 		}
-		mods, _ := os.ReadDir(filepath.Join(Root(), "modules", p.Name()))
-		for _, d := range mods {
-			if !d.IsDir() {
-				continue
-			}
-			var m Module
-			if err := readJSON(filepath.Join(moduleDir(p.Name(), d.Name()), "manifest.json"), &m); err == nil {
-				out = append(out, m)
-			}
+		if cached, ok := readProjectCatalog(p.Name()); ok {
+			out = append(out, cached...)
+			continue
 		}
+		scanned, _ := scanProjectModules(p.Name())
+		if len(scanned) > 0 {
+			writeProjectCatalog(p.Name(), scanned)
+		}
+		out = append(out, scanned...)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].Project+"/"+out[i].Name < out[j].Project+"/"+out[j].Name

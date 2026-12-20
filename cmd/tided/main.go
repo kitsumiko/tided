@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"text/tabwriter"
 	"time"
 	_ "time/tzdata"
@@ -171,103 +173,18 @@ func fetchOne(m store.Module) (changed bool, err error) {
 		}
 		return false, nil
 	}
-	return store.PutFilesWithValidators(m.Project, m.Name, resp.ToStoreFiles(), resp.ETag, resp.LastModified)
-}
-
-// fetchDue fetches every due module of the project (every project when project is ""). A source
-// shared by several modules is fetched once per pass inside an isolated worker process and stored
-// into each module.
-func fetchDue(project string, force bool) error {
-	var failures []error
-	mods, _ := store.List(project)
-	keyLimits := map[string]int{}
-	now := time.Now().UTC()
-	for _, m := range mods {
-		if m.Shape == "folder" || m.Shape == "news" {
-			continue
-		}
-		st := store.GetState(m.Project, m.Name)
-		if !force && !store.IsDue(m, st, now) {
-			continue
-		}
-		k := workerDedupeKeyWithState(m, st)
-		limit := envelope.Ceilings(m.Project).BytesPerFetch
-		if limit > keyLimits[k] {
-			keyLimits[k] = limit
+	var srcAsOf time.Time
+	if resp.SourceAsOf != "" {
+		if parsed, perr := time.Parse(time.RFC3339, resp.SourceAsOf); perr == nil {
+			srcAsOf = parsed.UTC()
 		}
 	}
-	type got struct {
-		resp fetch.WorkerResponse
-		err  error
-	}
-	cache := map[string]got{}
-	for _, m := range mods {
-		st := store.GetState(m.Project, m.Name)
-		if m.Shape == "news" && st.NextAttempt.After(now) {
-			failures = append(failures, fmt.Errorf("%s/%s: retry deferred until %s", m.Project, m.Name, st.NextAttempt.Format(time.RFC3339)))
-			continue
-		}
-		if !force && !store.IsDue(m, st, now) {
-			continue
-		}
-		var changed bool
-		var err error
-		if m.Shape == "folder" || m.Shape == "news" {
-			changed, err = fetchOne(m)
-		} else {
-			k := workerDedupeKeyWithState(m, st)
-			g, ok := cache[k]
-			if !ok {
-				g.resp, g.err = runFetchWorker(context.Background(), workerReqForModuleWithState(m, keyLimits[k], st))
-				cache[k] = g
-			}
-			modLimit := envelope.Ceilings(m.Project).BytesPerFetch
-			err = g.err
-			if err == nil && !g.resp.NotModified && modLimit > 0 {
-				if g.resp.RawBytes > modLimit {
-					err = fmt.Errorf("%s: body exceeds bytes_per_fetch limit (%d bytes)", m.Source, modLimit)
-				} else {
-					for _, f := range g.resp.Files {
-						if len(f.Content) > modLimit {
-							err = fmt.Errorf("%s: body exceeds bytes_per_fetch limit (%d bytes)", m.Source, modLimit)
-							break
-						}
-					}
-				}
-			}
-			if err != nil {
-				store.RecordAttempt(m.Project, m.Name, err)
-			} else if g.resp.NotModified {
-				if touchErr := store.TouchNotModified(m.Project, m.Name, g.resp.ETag, g.resp.LastModified); touchErr != nil {
-					err = touchErr
-					store.RecordAttempt(m.Project, m.Name, err)
-				}
-			} else {
-				var srcAsOf time.Time
-				if g.resp.SourceAsOf != "" {
-					if parsed, perr := time.Parse(time.RFC3339, g.resp.SourceAsOf); perr == nil {
-						srcAsOf = parsed.UTC()
-					}
-				}
-				changed, err = store.PutFilesWithMeta(m.Project, m.Name, g.resp.ToStoreFiles(), store.PutMeta{
-					ETag:            g.resp.ETag,
-					LastModified:    g.resp.LastModified,
-					SourceAsOf:      srcAsOf,
-					SourceAsOfBasis: g.resp.SourceAsOfBasis,
-				})
-			}
-		}
-		switch {
-		case err != nil:
-			failures = append(failures, fmt.Errorf("%s/%s: %w", m.Project, m.Name, err))
-			fmt.Fprintf(os.Stderr, "%s/%s: error: %v\n", m.Project, m.Name, err)
-		case changed:
-			fmt.Fprintf(os.Stderr, "%s/%s: fetched, changed\n", m.Project, m.Name)
-		default:
-			fmt.Fprintf(os.Stderr, "%s/%s: fetched, same\n", m.Project, m.Name)
-		}
-	}
-	return errors.Join(failures...)
+	return store.PutFilesWithMeta(m.Project, m.Name, resp.ToStoreFiles(), store.PutMeta{
+		ETag:            resp.ETag,
+		LastModified:    resp.LastModified,
+		SourceAsOf:      srcAsOf,
+		SourceAsOfBasis: resp.SourceAsOfBasis,
+	})
 }
 
 func main() {
@@ -404,14 +321,28 @@ func main() {
 		}
 	case "fetch":
 		force := fs.Bool("force", false, "fetch even when not due")
+		conc := fs.Int("concurrency", envConcurrency(), "max concurrent fetches across distinct origins")
+		shardSpec := fs.String("shard", envShard(), "optional origin-hash shard i/N (for example 1/4)")
+		quiet := fs.Bool("quiet", false, "emit one summary line instead of per-module status lines")
 		_ = fs.Parse(args)
+		sh, serr := store.ParseShard(*shardSpec)
+		if serr != nil {
+			fmt.Fprintln(os.Stderr, "fetch:", serr)
+			os.Exit(2)
+		}
 		scope := ""
 		fs.Visit(func(f *flag.Flag) {
 			if f.Name == "project" {
 				scope = *project
 			}
 		})
-		if err := fetchDue(scope, *force); err != nil {
+		if err := fetchDueWithOptions(FetchOptions{
+			Project:     scope,
+			Force:       *force,
+			Concurrency: *conc,
+			Shard:       sh,
+			Quiet:       *quiet,
+		}); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -421,24 +352,56 @@ func main() {
 			defTick = v
 		}
 		tick := fs.Duration("tick", defTick, "how often to check schedules ($TIDED_TICK sets the default)")
+		conc := fs.Int("concurrency", envConcurrency(), "max concurrent fetches across distinct origins")
+		shardSpec := fs.String("shard", envShard(), "optional origin-hash shard i/N (for example 1/4)")
+		quiet := fs.Bool("quiet", false, "emit one summary line per pass instead of per-module lines")
 		_ = fs.Parse(args)
+		sh, serr := store.ParseShard(*shardSpec)
+		if serr != nil {
+			fmt.Fprintln(os.Stderr, "daemon:", serr)
+			os.Exit(2)
+		}
 		scope := ""
 		fs.Visit(func(f *flag.Flag) {
 			if f.Name == "project" {
 				scope = *project
 			}
 		})
-		fmt.Fprintf(os.Stderr, "tided daemon: projects %q, tick %s, store %s\n", scope, *tick, store.Root())
+		fmt.Fprintf(os.Stderr, "tided daemon: projects %q, tick %s, concurrency %d, shard %q, store %s\n", scope, *tick, normalizeConcurrency(*conc), *shardSpec, store.Root())
 		_ = os.MkdirAll(store.Root(), 0o755)
 		_ = os.WriteFile(pidFile(scope), []byte(strconv.Itoa(os.Getpid())), 0o644)
-		for {
+		var pool *fetch.WorkerPool
+		if strings.TrimSpace(os.Getenv("TIDED_WORKER_BIN")) == "" {
+			slots, perSlot := poolShapeFor(*conc)
+			pool = fetch.NewWorkerPool("", slots, perSlot)
+			defer pool.Close()
+		}
+		sigCh := make(chan os.Signal, 1)
+		signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+		ticker := time.NewTicker(*tick)
+		defer ticker.Stop()
+		runTick := func() {
 			if scope == "" {
 				if err := upkeep.Tick(store.Root()); err != nil {
 					fmt.Fprintln(os.Stderr, "upkeep:", err)
 				}
 			}
-			fetchDue(scope, false)
-			time.Sleep(*tick)
+			_ = fetchDueWithOptions(FetchOptions{
+				Project:     scope,
+				Concurrency: *conc,
+				Shard:       sh,
+				Pool:        pool,
+				Quiet:       *quiet,
+			})
+		}
+		runTick()
+		for {
+			select {
+			case <-sigCh:
+				return
+			case <-ticker.C:
+				runTick()
+			}
 		}
 	case "status":
 		asJSON := fs.Bool("json", false, "output machine-readable JSON")
@@ -543,7 +506,16 @@ func main() {
 		fmt.Print(mcpserver.Grep(m, content, pattern))
 	case "sync":
 		once := fs.Bool("once", false, "fetch once without starting a daemon")
+		force := fs.Bool("force", false, "fetch even when not due")
+		conc := fs.Int("concurrency", envConcurrency(), "max concurrent fetches across distinct origins")
+		shardSpec := fs.String("shard", envShard(), "optional origin-hash shard i/N (for example 1/4)")
+		quiet := fs.Bool("quiet", false, "emit one summary line instead of per-module status lines")
 		_ = fs.Parse(args)
+		sh, serr := store.ParseShard(*shardSpec)
+		if serr != nil {
+			fmt.Fprintln(os.Stderr, "sync:", serr)
+			os.Exit(2)
+		}
 		wd, _ := os.Getwd()
 		m, err := manifest.LoadFrom(wd)
 		if err != nil {
@@ -556,7 +528,13 @@ func main() {
 			os.Exit(1)
 		}
 		fmt.Printf("project %s: %d modules from %s\n", m.Project.Name, len(mods), m.Path)
-		fetchErr := fetchDue(m.Project.Name, false)
+		fetchErr := fetchDueWithOptions(FetchOptions{
+			Project:     m.Project.Name,
+			Force:       *force,
+			Concurrency: *conc,
+			Shard:       sh,
+			Quiet:       *quiet,
+		})
 		if fetchErr != nil {
 			fmt.Fprintln(os.Stderr, fetchErr)
 			os.Exit(1)
@@ -571,6 +549,15 @@ func main() {
 		} else {
 			fmt.Printf("daemon: running (pid %d, store %s)\n", pid, store.Root())
 		}
+	case "gc":
+		grace := fs.Duration("grace", 5*time.Minute, "minimum blob age before unreferenced shared blobs are removed")
+		_ = fs.Parse(args)
+		removed, err := store.GCBlobs(*grace)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "gc:", err)
+			os.Exit(1)
+		}
+		fmt.Printf("gc: removed %d unreferenced blobs\n", removed)
 	case "mcp":
 		framing := fs.String("framing", envelope.FramingDelimited, "DR-008 framing mode: delimited (default) or none")
 		_ = fs.Parse(args)

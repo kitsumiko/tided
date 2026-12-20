@@ -312,12 +312,12 @@ func LoadFrom(dir string) (*Manifest, error) {
 	return Load(p)
 }
 
-// Apply writes every module of the manifest into the store under the project's name.
+// Apply writes every module of the manifest into the store under the project's name in batch.
 func (m *Manifest) Apply() ([]store.Module, error) {
-	var out []store.Module
 	if err := store.PutBudget(m.Project.Name, store.Budget(m.Budget)); err != nil {
 		return nil, err
 	}
+	out := make([]store.Module, 0, len(m.Modules))
 	for _, mod := range m.Modules {
 		sm := store.Module{
 			Project:       m.Project.Name,
@@ -346,10 +346,10 @@ func (m *Manifest) Apply() ([]store.Module, error) {
 		if mod.KeepVersions != nil {
 			sm.KeepVersions = *mod.KeepVersions
 		}
-		if err := store.Add(sm); err != nil {
-			return out, err
-		}
 		out = append(out, sm)
+	}
+	if err := store.AddBatch(out); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
