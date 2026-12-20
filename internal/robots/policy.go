@@ -10,16 +10,33 @@ import (
 	"time"
 )
 
+// MaxRules caps the number of Allow/Disallow rules compiled from a single robots.txt document
+// to prevent CPU/memory amplification from adversarial 512 KiB wildcard files.
+const MaxRules = 4096
+
 type robotGroup struct {
 	agents []string
 	rules  [][2]string
 	delay  time.Duration
 }
 
-func Policy(text, path, query string) (bool, time.Duration) {
-	if path == "" {
-		path = "/"
-	}
+type compiledRule struct {
+	allow  bool
+	length int
+	exact  bool
+	prefix string
+	re     *regexp.Regexp
+}
+
+// Compiled holds a pre-parsed, pre-compiled robots.txt policy for TIDED's user-agent so repeated
+// URL checks against the same origin perform zero re-parsing and zero regex recompilation.
+type Compiled struct {
+	rules []compiledRule
+	delay time.Duration
+}
+
+// Compile parses text once and compiles the matching Allow/Disallow rules and Crawl-delay for TIDED.
+func Compile(text string) *Compiled {
 	var groups []robotGroup
 	var group robotGroup
 	directives := false
@@ -59,6 +76,7 @@ func Policy(text, path, query string) (bool, time.Duration) {
 		}
 	}
 	groups = append(groups, group)
+
 	best := -1
 	for _, g := range groups {
 		for _, a := range g.agents {
@@ -70,25 +88,26 @@ func Policy(text, path, query string) (bool, time.Duration) {
 			}
 		}
 	}
-	allow, longest, delay := true, -1, time.Duration(0)
-	target := path
-	if query != "" {
-		target += "?" + query
-	}
+
+	c := &Compiled{}
 	for _, g := range groups {
 		match := false
 		for _, a := range g.agents {
 			if (best == 0 && a == "*") || (best > 0 && len(a) == best && strings.HasPrefix("tided", a)) {
 				match = true
+				break
 			}
 		}
 		if !match {
 			continue
 		}
-		if g.delay > delay {
-			delay = g.delay
+		if g.delay > c.delay {
+			c.delay = g.delay
 		}
 		for _, rule := range g.rules {
+			if len(c.rules) >= MaxRules {
+				break
+			}
 			if rule[1] == "" {
 				continue
 			}
@@ -97,20 +116,74 @@ func Policy(text, path, query string) (bool, time.Duration) {
 			if end {
 				pat = strings.TrimSuffix(pat, "$")
 			}
-			re := "^" + strings.ReplaceAll(regexp.QuoteMeta(pat), `\*`, ".*")
-			if end {
-				re += "$"
+			cr := compiledRule{
+				allow:  rule[0] == "allow",
+				length: len(strings.ReplaceAll(pat, "*", "")),
+				exact:  end,
+				prefix: pat,
 			}
-			if ok, _ := regexp.MatchString(re, target); ok {
-				length := len(strings.ReplaceAll(pat, "*", ""))
-				if length > longest || (length == longest && rule[0] == "allow") {
-					longest = length
-					allow = rule[0] == "allow"
+			if strings.Contains(pat, "*") {
+				expr := "^" + strings.ReplaceAll(regexp.QuoteMeta(pat), `\*`, ".*")
+				if end {
+					expr += "$"
 				}
+				re, err := regexp.Compile(expr)
+				if err != nil {
+					continue
+				}
+				cr.re = re
+			}
+			c.rules = append(c.rules, cr)
+		}
+	}
+	return c
+}
+
+// Delay returns the highest Crawl-delay directive in the compiled policy.
+func (c *Compiled) Delay() time.Duration {
+	if c == nil {
+		return 0
+	}
+	return c.delay
+}
+
+// Match evaluates path and query against the pre-compiled policy.
+func (c *Compiled) Match(path, query string) (bool, time.Duration) {
+	if c == nil {
+		return true, 0
+	}
+	if path == "" {
+		path = "/"
+	}
+	target := path
+	if query != "" {
+		target += "?" + query
+	}
+	allow, longest := true, -1
+	for _, r := range c.rules {
+		var matched bool
+		switch {
+		case r.re != nil:
+			matched = r.re.MatchString(target)
+		case r.exact:
+			matched = target == r.prefix
+		default:
+			matched = strings.HasPrefix(target, r.prefix)
+		}
+		if matched {
+			if r.length > longest || (r.length == longest && r.allow) {
+				longest = r.length
+				allow = r.allow
 			}
 		}
 	}
-	return allow, delay
+	return allow, c.delay
+}
+
+// Policy parses text and evaluates path and query in one call. For repeated checks against the same
+// origin, prefer Compile(text).Match(path, query).
+func Policy(text, path, query string) (bool, time.Duration) {
+	return Compile(text).Match(path, query)
 }
 
 // Sitemaps extracts deduplicated, sorted HTTP(S) Sitemap URLs from a robots.txt document (RFC 9309).
