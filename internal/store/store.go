@@ -89,6 +89,7 @@ type State struct {
 	ChangedSince        time.Time `json:"changed_since"` // when the content last differed from the version before it
 	SourceAsOf          time.Time `json:"source_as_of,omitempty"`
 	SourceAsOfBasis     string    `json:"source_as_of_basis,omitempty"`
+	ContentRootSHA256   string    `json:"content_root_sha256,omitempty"`
 	InvalidatedAt       time.Time `json:"invalidated_at,omitempty"`
 	InvalidatedBy       string    `json:"invalidated_by,omitempty"`
 	EventSeq            uint64    `json:"event_seq,omitempty"`
@@ -114,7 +115,8 @@ type entry struct {
 }
 
 type index struct {
-	Paths map[string]entry `json:"paths"`
+	ContentRootSHA256 string           `json:"content_root_sha256,omitempty"`
+	Paths             map[string]entry `json:"paths"`
 }
 
 // Budget is the project's budget as written in its manifest (strings as written; zero = default).
@@ -460,6 +462,7 @@ func PutFilesWithMeta(project, name string, files []File, meta PutMeta) (changed
 		idx.Paths[f.Path] = entry{SHA256: sha, Bytes: len(f.Content), MIMEType: f.MIMEType}
 		blobs[sha] = f.Content
 	}
+	idx.ContentRootSHA256 = ComputeContentRoot(idx.Paths)
 	changed = prev == nil || len(prev.Paths) != len(idx.Paths)
 	if !changed {
 		for p, e := range idx.Paths {
@@ -479,11 +482,8 @@ func PutFilesWithMeta(project, name string, files []File, meta PutMeta) (changed
 			return false, err
 		}
 		defer os.RemoveAll(vdir)
-		if err := os.MkdirAll(filepath.Join(vdir, "blobs"), 0o755); err != nil {
-			return false, err
-		}
 		for sha, content := range blobs {
-			if err := os.WriteFile(filepath.Join(vdir, "blobs", sha), content, 0o644); err != nil {
+			if err := WriteSharedBlob(sha, content); err != nil {
 				return false, err
 			}
 		}
@@ -503,6 +503,7 @@ func PutFilesWithMeta(project, name string, files []File, meta PutMeta) (changed
 	s.LastAttempt, s.LastSuccess, s.FreshAsOf = now, now, now
 	s.ConsecutiveFailures = 0
 	s.Errors = nil
+	s.ContentRootSHA256 = idx.ContentRootSHA256
 	s.ETag = strings.TrimSpace(meta.ETag)
 	s.LastModified = strings.TrimSpace(meta.LastModified)
 	if !meta.SourceAsOf.IsZero() {
@@ -628,7 +629,7 @@ func LatestPath(project, name, path string) ([]byte, string, error) {
 	if !ok {
 		return nil, "", fmt.Errorf("module %s/%s has no path %q", project, name, path)
 	}
-	content, err := os.ReadFile(filepath.Join(dir, "blobs", e.SHA256))
+	content, err := ReadBlob(dir, e.SHA256)
 	return content, e.MIMEType, err
 }
 
@@ -648,7 +649,7 @@ func Latest(project, name string) ([]byte, string, error) {
 	}
 	if m, err := Get(project, name); err == nil && (m.Shape == "news" || m.Capture == "package" || m.Capture == "screenshot" || len(m.Tools) > 0 || m.Reader != "") {
 		if e, ok := idx.Paths[Path]; ok {
-			content, rerr := os.ReadFile(filepath.Join(dir, "blobs", e.SHA256))
+			content, rerr := ReadBlob(dir, e.SHA256)
 			if rerr == nil {
 				return content, e.MIMEType, nil
 			}
@@ -661,13 +662,13 @@ func Latest(project, name string) ([]byte, string, error) {
 	sort.Strings(paths)
 	if len(paths) == 1 {
 		e := idx.Paths[paths[0]]
-		content, rerr := os.ReadFile(filepath.Join(dir, "blobs", e.SHA256))
+		content, rerr := ReadBlob(dir, e.SHA256)
 		return content, e.MIMEType, rerr
 	}
 	var b []byte
 	for _, p := range paths {
 		e := idx.Paths[p]
-		c, rerr := os.ReadFile(filepath.Join(dir, "blobs", e.SHA256))
+		c, rerr := ReadBlob(dir, e.SHA256)
 		if rerr != nil {
 			return nil, "", rerr
 		}

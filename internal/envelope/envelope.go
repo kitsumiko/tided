@@ -28,32 +28,33 @@ const (
 // Envelope is what every read returns, as JSON in a text block, so the freshness fields survive
 // any client that shows only text.
 type Envelope struct {
-	Schema          string   `json:"schema,omitempty"`
-	LastAttempt     string   `json:"last_attempt,omitempty"`
-	NextAttempt     string   `json:"next_attempt,omitempty"`
-	Errors          []string `json:"errors,omitempty"`
-	URI             string   `json:"uri"`
-	Source          string   `json:"source,omitempty"`
-	SHA256          string   `json:"sha256,omitempty"`
-	ContentType     string   `json:"content_type,omitempty"`
-	Binary          bool     `json:"binary,omitempty"`
-	FreshAsOf       string   `json:"fresh_as_of"`
-	ChangedSince    string   `json:"changed_since,omitempty"`
-	SourceAsOf      string   `json:"source_as_of,omitempty"`
-	SourceAsOfBasis string   `json:"source_as_of_basis,omitempty"`
-	FreshnessTier   string   `json:"freshness_tier,omitempty"`
-	Silent          bool     `json:"silent,omitempty"`
-	Stale           bool     `json:"stale"`
-	Exposure        string   `json:"exposure,omitempty"`
-	Framing         string   `json:"framing,omitempty"`
-	DelimiterID     string   `json:"delimiter_id,omitempty"`
-	ContentAltered  bool     `json:"content_altered,omitempty"`
-	Neutralized     int      `json:"neutralized,omitempty"`
-	Bytes           int      `json:"bytes"`
-	TokensEstimate  int      `json:"tokens_estimate"`
-	Truncated       bool     `json:"truncated"`
-	Refused         string   `json:"refused,omitempty"`
-	Content         string   `json:"content"`
+	Schema            string   `json:"schema,omitempty"`
+	LastAttempt       string   `json:"last_attempt,omitempty"`
+	NextAttempt       string   `json:"next_attempt,omitempty"`
+	Errors            []string `json:"errors,omitempty"`
+	URI               string   `json:"uri"`
+	Source            string   `json:"source,omitempty"`
+	SHA256            string   `json:"sha256,omitempty"`
+	ContentRootSHA256 string   `json:"content_root_sha256,omitempty"`
+	ContentType       string   `json:"content_type,omitempty"`
+	Binary            bool     `json:"binary,omitempty"`
+	FreshAsOf         string   `json:"fresh_as_of"`
+	ChangedSince      string   `json:"changed_since,omitempty"`
+	SourceAsOf        string   `json:"source_as_of,omitempty"`
+	SourceAsOfBasis   string   `json:"source_as_of_basis,omitempty"`
+	FreshnessTier     string   `json:"freshness_tier,omitempty"`
+	Silent            bool     `json:"silent,omitempty"`
+	Stale             bool     `json:"stale"`
+	Exposure          string   `json:"exposure,omitempty"`
+	Framing           string   `json:"framing,omitempty"`
+	DelimiterID       string   `json:"delimiter_id,omitempty"`
+	ContentAltered    bool     `json:"content_altered,omitempty"`
+	Neutralized       int      `json:"neutralized,omitempty"`
+	Bytes             int      `json:"bytes"`
+	TokensEstimate    int      `json:"tokens_estimate"`
+	Truncated         bool     `json:"truncated"`
+	Refused           string   `json:"refused,omitempty"`
+	Content           string   `json:"content"`
 }
 
 // DefaultMaxBytes is bytes_per_read when no project budget ceiling is set.
@@ -177,53 +178,55 @@ func BuildWithMeta(uri string, m store.Module, content []byte, mimeType string, 
 	digest := sha256Hex(content)
 	if IsBinary(ct, content) {
 		return Envelope{
-			Schema:          SchemaVersion,
-			LastAttempt:     fmtTime(s.LastAttempt),
-			NextAttempt:     fmtTime(s.NextAttempt),
-			Errors:          s.Errors,
-			URI:             uri,
-			Source:          m.Source,
-			SHA256:          digest,
-			ContentType:     ct,
-			Binary:          true,
-			FreshAsOf:       fmtTime(s.FreshAsOf),
-			ChangedSince:    fmtTime(s.ChangedSince),
-			SourceAsOf:      fmtTime(s.SourceAsOf),
-			SourceAsOfBasis: s.SourceAsOfBasis,
-			FreshnessTier:   freshTier,
-			Silent:          silent,
-			Stale:           store.Stale(m, s),
-			Exposure:        exposure,
-			Framing:         FramingNone,
-			Bytes:           len(content),
-			TokensEstimate:  0,
-			Truncated:       false,
-			Content:         "",
+			Schema:            SchemaVersion,
+			LastAttempt:       fmtTime(s.LastAttempt),
+			NextAttempt:       fmtTime(s.NextAttempt),
+			Errors:            s.Errors,
+			URI:               uri,
+			Source:            m.Source,
+			SHA256:            digest,
+			ContentRootSHA256: s.ContentRootSHA256,
+			ContentType:       ct,
+			Binary:            true,
+			FreshAsOf:         fmtTime(s.FreshAsOf),
+			ChangedSince:      fmtTime(s.ChangedSince),
+			SourceAsOf:        fmtTime(s.SourceAsOf),
+			SourceAsOfBasis:   s.SourceAsOfBasis,
+			FreshnessTier:     freshTier,
+			Silent:            silent,
+			Stale:             store.Stale(m, s),
+			Exposure:          exposure,
+			Framing:           FramingNone,
+			Bytes:             len(content),
+			TokensEstimate:    0,
+			Truncated:         false,
+			Content:           "",
 		}
 	}
 	slice, truncated := sliceUTF8(content, start, maxBytes)
 	return Envelope{
-		Schema:          SchemaVersion,
-		LastAttempt:     fmtTime(s.LastAttempt),
-		NextAttempt:     fmtTime(s.NextAttempt),
-		Errors:          s.Errors,
-		URI:             uri,
-		Source:          m.Source,
-		SHA256:          digest,
-		ContentType:     ct,
-		FreshAsOf:       fmtTime(s.FreshAsOf),
-		ChangedSince:    fmtTime(s.ChangedSince),
-		SourceAsOf:      fmtTime(s.SourceAsOf),
-		SourceAsOfBasis: s.SourceAsOfBasis,
-		FreshnessTier:   freshTier,
-		Silent:          silent,
-		Stale:           store.Stale(m, s),
-		Exposure:        exposure,
-		Framing:         FramingNone,
-		Bytes:           len(content),
-		TokensEstimate:  Estimate(len(slice)),
-		Truncated:       truncated,
-		Content:         string(slice),
+		Schema:            SchemaVersion,
+		LastAttempt:       fmtTime(s.LastAttempt),
+		NextAttempt:       fmtTime(s.NextAttempt),
+		Errors:            s.Errors,
+		URI:               uri,
+		Source:            m.Source,
+		SHA256:            digest,
+		ContentRootSHA256: s.ContentRootSHA256,
+		ContentType:       ct,
+		FreshAsOf:         fmtTime(s.FreshAsOf),
+		ChangedSince:      fmtTime(s.ChangedSince),
+		SourceAsOf:        fmtTime(s.SourceAsOf),
+		SourceAsOfBasis:   s.SourceAsOfBasis,
+		FreshnessTier:     freshTier,
+		Silent:            silent,
+		Stale:             store.Stale(m, s),
+		Exposure:          exposure,
+		Framing:           FramingNone,
+		Bytes:             len(content),
+		TokensEstimate:    Estimate(len(slice)),
+		Truncated:         truncated,
+		Content:           string(slice),
 	}
 }
 

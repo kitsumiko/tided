@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"sort"
 	"time"
 )
@@ -29,7 +27,7 @@ func Files(project, name string, maxBytes int) ([]File, error) {
 		if err != nil || len(decoded) != sha256.Size || e.Bytes < 0 || e.Bytes > remaining {
 			return nil, errors.New("snapshot index invalid or exceeds byte limit")
 		}
-		f, err := os.Open(filepath.Join(dir, "blobs", e.SHA256))
+		f, err := OpenBlob(dir, e.SHA256)
 		if err != nil {
 			return nil, err
 		}
@@ -51,9 +49,16 @@ func Files(project, name string, maxBytes int) ([]File, error) {
 
 // RecordDeferredAttempt preserves the last successful version and persists retry timing.
 func RecordDeferredAttempt(project, name string, failure error, next time.Time) error {
+	unlock, err := lockState(project, name)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
 	s := GetState(project, name)
 	s.LastAttempt = time.Now().UTC()
 	s.NextAttempt = next.UTC()
+	s.ConsecutiveFailures++
 	s.Errors = append(s.Errors, s.LastAttempt.Format(time.RFC3339)+" "+failure.Error())
 	if len(s.Errors) > 5 {
 		s.Errors = s.Errors[len(s.Errors)-5:]

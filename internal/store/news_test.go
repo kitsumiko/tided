@@ -65,8 +65,12 @@ func TestNewsSnapshotStorage(t *testing.T) {
 	if count != 2 {
 		t.Fatal("unbounded snapshots", count)
 	}
-	idx, dir := latestIndex(m.Project, m.Name)
-	if err := os.WriteFile(filepath.Join(dir, "blobs", idx.Paths["index"].SHA256), []byte("corruption"), 0o644); err != nil {
+	idx, _ := latestIndex(m.Project, m.Name)
+	bp, err := BlobPath(idx.Paths["index"].SHA256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bp, []byte("corruption"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Files(m.Project, m.Name, 1024); err == nil {
