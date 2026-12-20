@@ -172,10 +172,61 @@
       "level": 2,
       "anchor": "visual-map",
       "index": "01B",
-      "eyebrow": "ANIMATED SPACE-OCEAN FLOW MAP · 4 FLOWS",
-      "title": "Visual Discovery Map",
-      "meta": "LIVE SVG · TIDED.IO/MAP",
+      "eyebrow": "REPOS → CORE + PLUGINS → WORKFLOWS",
+      "title": "Architecture & Visual Flows",
+      "meta": "MARKFRAME · TIDED.IO/OPEN-SOURCE",
       "accent": "coral"
+    },
+    "ecosystem-layers": {
+      "type": "diagram",
+      "variant": "layers",
+      "title": "TIDED OPEN-SOURCE ECOSYSTEM (REPOS · CORE + PLUGINS · PEERS)",
+      "caption": "ONE STATIC CORE · CRASH-ISOLATED PLUGINS · DRAFT 2020-12 WIRE SCHEMAS",
+      "layers": [
+        {
+          "label": "OPEN SCHEMAS",
+          "sub": "tided-io/tided-spec",
+          "accent": "blue",
+          "items": ["reader.v1", "freshness.v1", "envelope.v1", "tided-toml.v1"],
+          "tag": "6 SCHEMAS"
+        },
+        {
+          "label": "CORE ENGINE",
+          "sub": "tided-io/tided",
+          "accent": "cyan",
+          "items": ["7-pkg core", "reader · mask", "discover", "read-only MCP"],
+          "tag": "CGO_ENABLED=0"
+        },
+        {
+          "label": "ISOLATED PLUGINS",
+          "sub": "tided-io/tided-plugins",
+          "accent": "teal",
+          "items": ["tided-reader-pdf", "tided-driver-<slug>", "tided-search-<slug>"],
+          "tag": "STRIPPED ENV"
+        },
+        {
+          "label": "PEERS & AGENTS",
+          "sub": "Composable Open Tools",
+          "accent": "amber",
+          "items": ["graphula", "graphula-lookup", "Claude · Codex", "Local Qwen"],
+          "tag": "MCP + SKILL"
+        }
+      ]
+    },
+    "workflow-flow": {
+      "type": "diagram",
+      "variant": "schematic",
+      "title": "END-TO-END OPEN-CORE WORKFLOW",
+      "caption": "POLITE DISCOVERY · HOP-0 304 SYNC · PLUGGABLE READERS · BOUNDED READ-ONLY MCP",
+      "nodes": [
+        { "title": "DISCOVER", "sub1": "probe · surface", "sub2": "sitemaps · 404", "accent": "amber", "arrow_label": "GATE" },
+        { "title": "SYNC 304", "sub1": "fetch-worker", "sub2": "63-bit window", "accent": "cyan", "highlight": true, "arrow_label": "PARSE" },
+        { "title": "READERS", "sub1": "csv · json", "sub2": "tided-reader-pdf", "accent": "violet", "arrow_label": "FENCE" },
+        { "title": "READ MCP", "sub1": "sha256 · caps", "sub2": "structured", "accent": "teal" }
+      ],
+      "status": "discovery never mutates disk · MCP has 0 network imports",
+      "status_accent": "teal",
+      "status_pulse": true
     },
     "capability-grid": {
       "type": "list",
