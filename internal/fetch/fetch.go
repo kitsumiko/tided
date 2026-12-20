@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/net/html"
 
+	"github.com/tided-io/tided/internal/netguard"
 	"github.com/tided-io/tided/internal/pagecomp"
 	"github.com/tided-io/tided/internal/robots"
 )
@@ -59,6 +60,7 @@ const (
 
 type robotsEntry struct {
 	rules         string
+	compiled      *robots.Compiled
 	status        int
 	contentType   string
 	htmlNonRobots bool
@@ -66,15 +68,17 @@ type robotsEntry struct {
 }
 
 // Client fetches HTTP(S) sources with robots.txt enforcement, per-origin politeness,
-// redirect validation, and byte-ceiling checks.
+// dial-time SSRF protection, redirect validation, and byte-ceiling checks.
 type Client struct {
-	HTTPClient    *http.Client
-	MinInterval   time.Duration
-	MaxConcurrent int
-	MaxCrawlDelay time.Duration
-	RobotsTTL     time.Duration
-	Now           func() time.Time
-	Sleep         func(context.Context, time.Duration) error
+	HTTPClient     *http.Client
+	NetPolicy      *netguard.Policy
+	RedirectFilter func(*url.URL) error
+	MinInterval    time.Duration
+	MaxConcurrent  int
+	MaxCrawlDelay  time.Duration
+	RobotsTTL      time.Duration
+	Now            func() time.Time
+	Sleep          func(context.Context, time.Duration) error
 
 	mu     sync.Mutex
 	rules  map[string]robotsEntry
@@ -83,11 +87,13 @@ type Client struct {
 	sems   map[string]chan struct{}
 }
 
-// NewClient constructs a polite HTTP fetcher with default ceilings and intervals.
+// NewClient constructs a polite HTTP fetcher with dial-time SSRF protection, HTTP/2 pooling,
+// and default ceilings and intervals.
 func NewClient() *Client {
 	return &Client{
 		HTTPClient: &http.Client{
-			Timeout: 60 * time.Second,
+			Transport: netguard.NewDefaultSafeTransport(),
+			Timeout:   60 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
 			},
@@ -101,6 +107,28 @@ func NewClient() *Client {
 		delays:        map[string]time.Duration{},
 		sems:          map[string]chan struct{}{},
 	}
+}
+
+// NewClientWithPolicy constructs a polite HTTP fetcher enforcing an explicit netguard.Policy.
+func NewClientWithPolicy(p netguard.Policy) *Client {
+	cp := p
+	c := NewClient()
+	c.NetPolicy = &cp
+	c.HTTPClient = &http.Client{
+		Transport: netguard.NewSafeTransport(cp),
+		Timeout:   60 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	return c
+}
+
+func (c *Client) netPolicy() netguard.Policy {
+	if c.NetPolicy != nil {
+		return *c.NetPolicy
+	}
+	return netguard.DefaultPolicy()
 }
 
 // DefaultClient is the package-level polite HTTP client used by Get and GetWithLimit.
@@ -135,7 +163,8 @@ func (c *Client) httpClient() *http.Client {
 		return c.HTTPClient
 	}
 	return &http.Client{
-		Timeout: 60 * time.Second,
+		Transport: netguard.NewSafeTransport(c.netPolicy()),
+		Timeout:   60 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
@@ -379,7 +408,13 @@ func (c *Client) RobotsInfo(ctx context.Context, rawURL string) (RobotsReport, e
 			Outcome:     outcome,
 		}, err
 	}
-	allowed, delay := robots.Policy(entry.rules, u.EscapedPath(), u.RawQuery)
+	var allowed bool
+	var delay time.Duration
+	if entry.compiled != nil {
+		allowed, delay = entry.compiled.Match(u.EscapedPath(), u.RawQuery)
+	} else {
+		allowed, delay = robots.Policy(entry.rules, u.EscapedPath(), u.RawQuery)
+	}
 	if delay > c.maxCrawlDelay() {
 		return RobotsReport{
 			Origin:      origin,
@@ -428,7 +463,13 @@ func (c *Client) checkRobots(ctx context.Context, target *url.URL) error {
 		return err
 	}
 
-	allowed, delay := robots.Policy(entry.rules, target.EscapedPath(), target.RawQuery)
+	var allowed bool
+	var delay time.Duration
+	if entry.compiled != nil {
+		allowed, delay = entry.compiled.Match(target.EscapedPath(), target.RawQuery)
+	} else {
+		allowed, delay = robots.Policy(entry.rules, target.EscapedPath(), target.RawQuery)
+	}
 	if !allowed {
 		return fmt.Errorf("%s: disallowed by robots.txt", target.String())
 	}
@@ -450,6 +491,9 @@ func (c *Client) fetchRobots(ctx context.Context, start *url.URL) (robotsEntry, 
 	u := start
 	seen := map[string]bool{}
 	for hop := 0; hop <= 3; hop++ {
+		if err := netguard.ValidateHost(u.Hostname(), c.netPolicy()); err != nil {
+			return robotsEntry{}, fmt.Errorf("robots check: %w", err)
+		}
 		if seen[u.String()] {
 			return robotsEntry{}, fmt.Errorf("robots check: redirect loop at %s", u.String())
 		}
@@ -483,7 +527,7 @@ func (c *Client) fetchRobots(ctx context.Context, start *url.URL) (robotsEntry, 
 		}
 		switch {
 		case status == http.StatusNotFound || status == http.StatusGone:
-			return robotsEntry{rules: "", status: status, contentType: ct}, nil
+			return robotsEntry{rules: "", compiled: robots.Compile(""), status: status, contentType: ct}, nil
 		case status >= 200 && status < 300:
 			isHTML := isHTMLRobotsBody(ct, body)
 			rules := string(body)
@@ -491,7 +535,7 @@ func (c *Client) fetchRobots(ctx context.Context, start *url.URL) (robotsEntry, 
 				// Do not parse HTML challenge/SPA fallback pages as robots.txt directives.
 				rules = ""
 			}
-			return robotsEntry{rules: rules, status: status, contentType: ct, htmlNonRobots: isHTML}, nil
+			return robotsEntry{rules: rules, compiled: robots.Compile(rules), status: status, contentType: ct, htmlNonRobots: isHTML}, nil
 		default:
 			return robotsEntry{status: status, contentType: ct}, fmt.Errorf("robots check: %s returned status %d", u.String(), status)
 		}
@@ -543,6 +587,9 @@ func (c *Client) fetchInternal(ctx context.Context, rawURL string, maxBytes int,
 	}
 	seen := map[string]bool{}
 	for hop := 0; hop <= maxRedirects; hop++ {
+		if err := netguard.ValidateHost(u.Hostname(), c.netPolicy()); err != nil {
+			return FetchResult{}, fmt.Errorf("%s: %w", u.String(), err)
+		}
 		if seen[u.String()] {
 			return FetchResult{}, fmt.Errorf("%s: redirect loop", u.String())
 		}
@@ -599,6 +646,14 @@ func (c *Client) fetchInternal(ctx context.Context, rawURL string, maxBytes int,
 			}
 			if u.Scheme == "https" && next.Scheme != "https" {
 				return FetchResult{}, fmt.Errorf("%s: refused https-to-http redirect", u.String())
+			}
+			if err := netguard.ValidateHost(next.Hostname(), c.netPolicy()); err != nil {
+				return FetchResult{}, fmt.Errorf("%s: redirect blocked: %w", next.String(), err)
+			}
+			if c.RedirectFilter != nil {
+				if err := c.RedirectFilter(next); err != nil {
+					return FetchResult{}, err
+				}
 			}
 			if trace != nil {
 				trace.Hops = append(trace.Hops, RedirectHop{

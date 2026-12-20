@@ -13,6 +13,7 @@
 #      real `tided gate` asserting determined (stay_http, escalate_render), unresolved (scripts_count), and outside_scope
 set -eu
 cd "$(dirname "$0")/../.."
+export TIDED_ALLOW_LOOPBACK=1
 
 if [ "${TIDED_CI_SKIP_LOOPBACK:-0}" = "1" ]; then
   echo "formula_gates: skipped under TIDED_CI_SKIP_LOOPBACK=1 (requires loopback HTTP)"

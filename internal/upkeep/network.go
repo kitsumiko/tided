@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tided-io/tided/internal/netguard"
 	"github.com/tided-io/tided/internal/robots"
 )
 
@@ -22,12 +23,16 @@ type fetcher struct {
 }
 
 func newFetcher() *fetcher {
-	return &fetcher{delay: time.Second, robots: map[string][]byte{}, client: &http.Client{Timeout: 40 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 4 || !allowedURL(req.URL.String()) {
-			return errors.New("redirect outside permitted source scope")
-		}
-		return nil
-	}}}
+	return &fetcher{delay: time.Second, robots: map[string][]byte{}, client: &http.Client{
+		Transport: netguard.NewDefaultSafeTransport(),
+		Timeout:   40 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 4 || !allowedURL(req.URL.String()) {
+				return errors.New("redirect outside permitted source scope")
+			}
+			return nil
+		},
+	}}
 }
 func (f *fetcher) get(ctx context.Context, raw string, limit int) ([]byte, int, string, error) {
 	if !allowedURL(raw) {

@@ -16,9 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
@@ -30,6 +28,7 @@ import (
 	"time"
 
 	"github.com/tided-io/tided/internal/fetch"
+	"github.com/tided-io/tided/internal/netguard"
 )
 
 const (
@@ -264,7 +263,10 @@ func Execute(ctx context.Context, req Request) (Response, error) {
 
 func newAPIHTTPClient(timeout time.Duration) *http.Client {
 	return &http.Client{
-		Timeout: timeout,
+		// Operator-configured SearXNG may run on loopback/private LAN, so permit those for API
+		// calls while still strictly blocking cloud metadata (169.254.0.0/16, 100.64.0.0/10, 0.0.0.0/8).
+		Transport: netguard.NewSafeTransport(netguard.Policy{AllowLoopback: true, AllowPrivate: true}),
+		Timeout:   timeout,
 		// Never follow redirects on authenticated search API requests so API keys / Bearer tokens
 		// cannot be bounced to another origin.
 		CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -593,6 +595,7 @@ func runExternal(ctx context.Context, req Request) ([]Result, error) {
 	cmd.Dir = tmpDir
 	cmd.Env = sanitizedSearchEnv(tmpDir, req.Provider)
 	cmd.Stdin = bytes.NewReader(inBytes)
+	netguard.ConfigureSubprocess(cmd)
 
 	stdoutPipe, err := cmd.StdoutPipe()
 	if err != nil {
@@ -696,35 +699,8 @@ func validateSeedURL(raw string, allowLocal bool) (string, bool) {
 	if host == "" {
 		return "", false
 	}
-	// Always block cloud metadata domains regardless of allowLocal; block generic .internal
-	// unless allowLocal is explicitly enabled for private/enterprise search adapters.
-	if host == "metadata.google.internal" || host == "metadata" {
+	if err := netguard.ValidateHost(host, netguard.Policy{AllowLoopback: allowLocal, AllowPrivate: allowLocal}); err != nil {
 		return "", false
-	}
-	if !allowLocal && strings.HasSuffix(host, ".internal") {
-		return "", false
-	}
-	if addr, err := netip.ParseAddr(host); err == nil {
-		ip := addr.Unmap()
-		if ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() {
-			return "", false
-		}
-		if !allowLocal && (ip.IsLoopback() || ip.IsPrivate()) {
-			return "", false
-		}
-	} else {
-		if !allowLocal && (host == "localhost" || strings.HasSuffix(host, ".localhost")) {
-			return "", false
-		}
-		// Reject literal IP forms that net.ParseIP accepts when netip does not.
-		if ip := net.ParseIP(host); ip != nil {
-			if ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() {
-				return "", false
-			}
-			if !allowLocal && (ip.IsLoopback() || ip.IsPrivate()) {
-				return "", false
-			}
-		}
 	}
 
 	u.Scheme = scheme

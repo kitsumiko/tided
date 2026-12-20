@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tided-io/tided/internal/netguard"
 	"github.com/tided-io/tided/internal/robots"
 )
 
@@ -51,7 +52,7 @@ func newFetcher(source string, c Config, maxBytes int) (*fetcher, error) {
 	if maxBytes <= 0 {
 		return nil, fmt.Errorf("news bytes_per_fetch must be positive")
 	}
-	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr := netguard.NewDefaultSafeTransport()
 	tr.Proxy = nil // explicit public-source requests do not inherit ambient proxy credentials
 	return &fetcher{
 		client:  &http.Client{Transport: tr, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},

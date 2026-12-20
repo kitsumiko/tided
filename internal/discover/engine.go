@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/url"
 	"path"
 	"regexp"
@@ -84,6 +85,23 @@ func ExecuteWithClient(ctx context.Context, c *fetch.Client, req Request) (Repor
 		originFallbackDone:  map[string]bool{},
 		robotsSitemapsSeen:  map[string]bool{},
 		wellKnownProbed:     map[string]bool{},
+	}
+
+	if norm.SameOriginEnabled() {
+		prevFilter := c.RedirectFilter
+		c.RedirectFilter = func(next *url.URL) error {
+			if prevFilter != nil {
+				if err := prevFilter(next); err != nil {
+					return err
+				}
+			}
+			if !s.urlAllowed(next.String()) {
+				s.addLimit("off_host_redirect_blocked")
+				return fmt.Errorf("%s: redirect outside allowed origin", next.String())
+			}
+			return nil
+		}
+		defer func() { c.RedirectFilter = prevFilter }()
 	}
 
 	switch norm.Mode {

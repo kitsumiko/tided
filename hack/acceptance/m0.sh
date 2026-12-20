@@ -6,6 +6,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 work=$(mktemp -d)
 export TIDED_HOME="$work/home"
+export TIDED_ALLOW_LOOPBACK=1
 export TIDED_TICK=1s
 site="$work/site"
 cp -R harness/tasks/site "$site"

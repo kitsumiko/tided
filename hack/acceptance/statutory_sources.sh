@@ -13,6 +13,7 @@ cd "$(dirname "$0")/../.."
 
 work=$(mktemp -d)
 export TIDED_HOME="$work/home"
+export TIDED_ALLOW_LOOPBACK=1
 cleanup() {
   if [ -n "${httpd:-}" ]; then
     kill "$httpd" 2>/dev/null || true

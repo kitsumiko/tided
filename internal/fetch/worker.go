@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tided-io/tided/internal/netguard"
 	"github.com/tided-io/tided/internal/reader"
 	"github.com/tided-io/tided/internal/store"
 )
@@ -339,6 +340,7 @@ func sanitizedWorkerEnv(tmpDir string) []string {
 		"https_proxy",
 		"no_proxy",
 		"TIDED_BROWSER",
+		"TIDED_ALLOW_LOOPBACK",
 		"SYSTEMROOT",
 		"WINDIR",
 	}
@@ -424,6 +426,7 @@ func RunWorker(ctx context.Context, workerBin string, req WorkerRequest) (Worker
 	cmd.Dir = tmpDir
 	cmd.Env = sanitizedWorkerEnv(tmpDir)
 	cmd.Stdin = bytes.NewReader(inBytes)
+	netguard.ConfigureSubprocess(cmd)
 
 	stdoutPipe, err := cmd.StdoutPipe()
 	if err != nil {

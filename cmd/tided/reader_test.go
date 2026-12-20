@@ -24,6 +24,7 @@ func TestReaderPipelineCSVJSONExternalAndValidation(t *testing.T) {
 		t.Skip("requires loopback HTTP")
 	}
 	t.Setenv("TIDED_HOME", t.TempDir())
+	t.Setenv("TIDED_ALLOW_LOOPBACK", "1")
 
 	var csvCalls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -201,6 +202,7 @@ select = ["metrics.price", "metrics.status"]
 
 func TestReaderValidationAndWorkerDedupeKeys(t *testing.T) {
 	t.Setenv("TIDED_HOME", t.TempDir())
+	t.Setenv("TIDED_ALLOW_LOOPBACK", "1")
 
 	// 1. Fail closed when external reader binary is not installed.
 	t.Setenv("TIDED_READER_PDF", "none")

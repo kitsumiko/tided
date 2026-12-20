@@ -23,6 +23,7 @@ cd "$(dirname "$0")/../.."
 
 work=$(mktemp -d)
 export TIDED_HOME="$work/home"
+export TIDED_ALLOW_LOOPBACK=1
 srv_pid=""
 cleanup() {
   if [ -n "$srv_pid" ]; then

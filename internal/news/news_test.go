@@ -28,6 +28,7 @@ func fixtureArticle(text string) string {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
+	t.Setenv("TIDED_ALLOW_LOOPBACK", "1")
 	f := &fixture{feed: `<rss><channel><item><guid>item-1</guid><link>/article</link><pubDate>Tue, 17 Nov 2026 12:00:00 GMT</pubDate></item></channel></rss>`, page: fixtureArticle("Baseline"), hits: map[string]int{}}
 	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()

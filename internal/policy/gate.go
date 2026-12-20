@@ -13,6 +13,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/tided-io/tided/internal/netguard"
 )
 
 const (
@@ -213,6 +215,7 @@ func RunBatch(ctx context.Context, opts GateOptions, rows []FeatureRow) ([]byte,
 	cmd.Dir = tmpDir
 	cmd.Env = sanitizedGateEnv(tmpDir)
 	cmd.Stdin = bytes.NewReader(inBytes)
+	netguard.ConfigureSubprocess(cmd)
 
 	stdoutPipe, err := cmd.StdoutPipe()
 	if err != nil {

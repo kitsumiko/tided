@@ -265,15 +265,24 @@ func ResolveAndValidate(ctx context.Context, host string, p Policy) ([]netip.Add
 // EVERY resolved IP against policy p, and dials the validated IP literal directly so DNS rebinding
 // between lookup and connect is impossible.
 func SafeDialContext(base *net.Dialer, p Policy) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return SafeDialContextFunc(base, func() Policy { return p })
+}
+
+// SafeDialContextFunc resolves DNS once, validates EVERY resolved IP against policyFn(), and
+// dials the validated IP literal directly so DNS rebinding between lookup and connect is impossible.
+func SafeDialContextFunc(base *net.Dialer, policyFn func() Policy) func(ctx context.Context, network, addr string) (net.Conn, error) {
 	if base == nil {
 		base = &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+	}
+	if policyFn == nil {
+		policyFn = DefaultPolicy
 	}
 	return func(ctx context.Context, network, address string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(address)
 		if err != nil {
 			return nil, fmt.Errorf("netguard: invalid dial address %q: %w", address, err)
 		}
-		addrs, err := ResolveAndValidate(ctx, host, p)
+		addrs, err := ResolveAndValidate(ctx, host, policyFn())
 		if err != nil {
 			return nil, err
 		}
@@ -292,11 +301,22 @@ func SafeDialContext(base *net.Dialer, p Policy) func(ctx context.Context, netwo
 // NewSafeTransport constructs an *http.Transport with dial-time SSRF enforcement, HTTP/2 pooling,
 // and conservative connection reuse settings suitable for single-host and multi-origin fetching.
 func NewSafeTransport(p Policy) *http.Transport {
+	return newSafeTransportFunc(func() Policy { return p })
+}
+
+// NewDefaultSafeTransport constructs an *http.Transport that enforces DefaultPolicy() dynamically
+// at dial time (fail-closed public internet by default; loopback permitted only when
+// TIDED_ALLOW_LOOPBACK=1 is set explicitly).
+func NewDefaultSafeTransport() *http.Transport {
+	return newSafeTransportFunc(DefaultPolicy)
+}
+
+func newSafeTransportFunc(policyFn func() Policy) *http.Transport {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
-	tr.DialContext = SafeDialContext(&net.Dialer{
+	tr.DialContext = SafeDialContextFunc(&net.Dialer{
 		Timeout:   30 * time.Second,
 		KeepAlive: 30 * time.Second,
-	}, p)
+	}, policyFn)
 	tr.ForceAttemptHTTP2 = true
 	tr.MaxIdleConns = 256
 	tr.MaxIdleConnsPerHost = 32

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/tided-io/tided/internal/netguard"
 )
 
 func isExecutableFile(path string) bool {
@@ -122,6 +126,9 @@ func (c *Client) FetchRenderedWithWait(ctx context.Context, rawURL string, maxBy
 	if err := c.checkRobots(ctx, u); err != nil {
 		return nil, "", "", err
 	}
+	if err := c.validateRenderTarget(ctx, u); err != nil {
+		return nil, "", "", fmt.Errorf("%s: render target blocked: %w", u.String(), err)
+	}
 	origin := originOf(u)
 	release, err := c.acquireOrigin(ctx, origin)
 	if err != nil {
@@ -152,6 +159,7 @@ func (c *Client) FetchRenderedWithWait(ctx context.Context, rawURL string, maxBy
 		"--virtual-time-budget="+strconv.Itoa(waitMS),
 		u.String(),
 	)
+	netguard.ConfigureSubprocess(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, "", "", fmt.Errorf("render pipe: %w", err)
@@ -214,6 +222,9 @@ func (c *Client) FetchScreenshot(ctx context.Context, rawURL string, maxBytes in
 	if err := c.checkRobots(ctx, u); err != nil {
 		return nil, "", err
 	}
+	if err := c.validateRenderTarget(ctx, u); err != nil {
+		return nil, "", fmt.Errorf("%s: screenshot target blocked: %w", u.String(), err)
+	}
 	origin := originOf(u)
 	release, err := c.acquireOrigin(ctx, origin)
 	if err != nil {
@@ -246,6 +257,7 @@ func (c *Client) FetchScreenshot(ctx context.Context, rawURL string, maxBytes in
 		"--screenshot="+outPath,
 		u.String(),
 	)
+	netguard.ConfigureSubprocess(cmd)
 	stderr := &limitedBuffer{max: 4 << 10}
 	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {
@@ -274,4 +286,22 @@ func (c *Client) FetchScreenshot(ctx context.Context, rawURL string, maxBytes in
 		return nil, "", fmt.Errorf("%s: screenshot exceeds bytes_per_fetch limit (%d bytes)", u.String(), maxBytes)
 	}
 	return pngBytes, u.String(), nil
+}
+
+func (c *Client) validateRenderTarget(ctx context.Context, u *url.URL) error {
+	p := c.netPolicy()
+	if err := netguard.ValidateHost(u.Hostname(), p); err != nil {
+		return err
+	}
+	// Resolve and validate DNS when using a real network transport; offline mock RoundTrippers
+	// in unit tests (e.g. example.invalid) still passed ValidateHost above.
+	if c.HTTPClient == nil || c.HTTPClient.Transport == nil {
+		_, err := netguard.ResolveAndValidate(ctx, u.Hostname(), p)
+		return err
+	}
+	if _, ok := c.HTTPClient.Transport.(*http.Transport); ok {
+		_, err := netguard.ResolveAndValidate(ctx, u.Hostname(), p)
+		return err
+	}
+	return nil
 }

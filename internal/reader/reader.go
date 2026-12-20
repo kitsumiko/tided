@@ -25,6 +25,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/tided-io/tided/internal/netguard"
 )
 
 const (
@@ -617,6 +619,7 @@ func RunExternal(ctx context.Context, binPath, slug string, in Input) (Output, e
 	cmd.Env = sanitizedEnv(tmpDir)
 	cmd.Stdin = bytes.NewReader(reqBytes)
 	cmd.WaitDelay = 5 * time.Second
+	netguard.ConfigureSubprocess(cmd)
 
 	stdoutPipe, err := cmd.StdoutPipe()
 	if err != nil {

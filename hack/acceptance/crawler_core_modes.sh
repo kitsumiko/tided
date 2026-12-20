@@ -11,6 +11,7 @@
 #   4. Bounded MCP `tided_read` serves package index and sibling paths cleanly
 set -eu
 cd "$(dirname "$0")/../.."
+export TIDED_ALLOW_LOOPBACK=1
 
 if [ "${TIDED_CI_SKIP_LOOPBACK:-0}" = "1" ]; then
   echo "crawler_core_modes: skipped under TIDED_CI_SKIP_LOOPBACK=1 (requires loopback HTTP)"
