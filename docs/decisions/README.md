@@ -12,3 +12,4 @@ options, decision, consequences, date. Decided by the maintainer. Numbered once,
 | [DR-007](DR-007-freshness-model-and-policy-gates.md) | Time-based and event-based freshness model, packed bitmasks, and policy-gate export | draft (open for review) |
 | [DR-008](DR-008-untrusted-content-mcp-envelope.md) | Untrusted-content trust envelope for MCP reads | draft (open for review) |
 | [DR-009](DR-009-file-agnostic-readers-and-open-ecosystem.md) | File-agnostic Reader interface, Merkle version storage, and open plugin repositories | draft (open for review) |
+| [DR-010](DR-010-scale-engine-and-sharding.md) | Single-host scale engine and coordinator-free multi-node sharding | decided 2026-12-20 |
