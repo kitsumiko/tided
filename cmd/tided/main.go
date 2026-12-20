@@ -111,14 +111,20 @@ func daemonRunning(project string) bool {
 // ensureDaemon starts `tided daemon` detached from this process when none is running,
 // returning whether a new daemon was started and its PID.
 func ensureDaemon(project string) (started bool, pid int, err error) {
+	if err := os.MkdirAll(store.Root(), 0o755); err != nil {
+		return false, 0, err
+	}
+	unlock, lerr := store.LockPath(filepath.Join(store.Root(), "daemon.lock"))
+	if lerr != nil {
+		return false, 0, lerr
+	}
+	defer unlock()
+
 	if existing, ok := daemonPID(project); ok {
 		return false, existing, nil
 	}
 	self, err := os.Executable()
 	if err != nil {
-		return false, 0, err
-	}
-	if err := os.MkdirAll(store.Root(), 0o755); err != nil {
 		return false, 0, err
 	}
 	logf, err := os.OpenFile(filepath.Join(store.Root(), "daemon.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)

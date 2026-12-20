@@ -1,6 +1,9 @@
 package budget
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -50,5 +53,36 @@ func TestDecide(t *testing.T) {
 	_ = Charge("h", now, 100)
 	if d := Decide(c, "h", now, 0, est); d.Refused != "tokens_per_day" {
 		t.Fatalf("day ceiling not applied: %+v", d)
+	}
+}
+
+func TestCounterPathBlocksTraversalAndChargeIsConcurrentSafe(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("TIDED_HOME", home)
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+
+	p := counterPath("..", now)
+	if !strings.HasPrefix(p, filepath.Join(home, "budget")+string(os.PathSeparator)) {
+		t.Fatalf("counterPath(..) escaped budget dir: %s", p)
+	}
+	p2 := counterPath("../../escape", now)
+	if !strings.HasPrefix(p2, filepath.Join(home, "budget")+string(os.PathSeparator)) {
+		t.Fatalf("counterPath(../../escape) escaped budget dir: %s", p2)
+	}
+
+	const workers = 16
+	done := make(chan error, workers)
+	for i := 0; i < workers; i++ {
+		go func() {
+			done <- Charge("concurrent-client", now, 10)
+		}()
+	}
+	for i := 0; i < workers; i++ {
+		if err := <-done; err != nil {
+			t.Fatalf("concurrent Charge failed: %v", err)
+		}
+	}
+	if got := Used("concurrent-client", now); got != workers*10 {
+		t.Fatalf("concurrent Used = %d, want %d", got, workers*10)
 	}
 }

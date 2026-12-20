@@ -25,6 +25,29 @@ const Path = "index" // the path of a single-source module (page, raw, feed)
 
 var driverSlugRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
+var identRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+
+// ValidateIdent validates a project or module identifier so it cannot traverse outside the store root.
+func ValidateIdent(s string) error {
+	if s == "" {
+		return errors.New("identifier cannot be empty")
+	}
+	if strings.Contains(s, "..") || strings.ContainsAny(s, `/\`) || !identRE.MatchString(s) {
+		return fmt.Errorf("invalid identifier %q: must start with alphanumeric and contain only [A-Za-z0-9._-] without '..'", s)
+	}
+	return nil
+}
+
+func lockState(project, name string) (func(), error) {
+	if err := ValidateIdent(project); err != nil {
+		return nil, fmt.Errorf("project: %w", err)
+	}
+	if err := ValidateIdent(name); err != nil {
+		return nil, fmt.Errorf("module: %w", err)
+	}
+	return LockPath(filepath.Join(moduleDir(project, name), "state.lock"))
+}
+
 // File is one stored path of a module.
 type File struct {
 	Path     string
@@ -90,10 +113,16 @@ type Budget struct {
 
 // PutBudget records a project's budget; GetBudget returns it (zero values when none).
 func PutBudget(project string, b Budget) error {
+	if err := ValidateIdent(project); err != nil {
+		return fmt.Errorf("project: %w", err)
+	}
 	return writeJSON(filepath.Join(Root(), "modules", project, "budget.json"), b)
 }
 
 func GetBudget(project string) Budget {
+	if ValidateIdent(project) != nil {
+		return Budget{}
+	}
 	var b Budget
 	_ = readJSON(filepath.Join(Root(), "modules", project, "budget.json"), &b)
 	return b
@@ -153,6 +182,12 @@ func readJSON(path string, v any) error {
 func Add(m Module) error {
 	if m.Project == "" || m.Name == "" || m.Source == "" {
 		return errors.New("module needs project, name and source")
+	}
+	if err := ValidateIdent(m.Project); err != nil {
+		return fmt.Errorf("project: %w", err)
+	}
+	if err := ValidateIdent(m.Name); err != nil {
+		return fmt.Errorf("module name: %w", err)
 	}
 	if _, err := time.ParseDuration(m.Schedule); err != nil {
 		return fmt.Errorf("schedule %q: %w", m.Schedule, err)
@@ -323,12 +358,21 @@ func List(project string) ([]Module, error) {
 }
 
 func Get(project, name string) (Module, error) {
+	if err := ValidateIdent(project); err != nil {
+		return Module{}, fmt.Errorf("project: %w", err)
+	}
+	if err := ValidateIdent(name); err != nil {
+		return Module{}, fmt.Errorf("module: %w", err)
+	}
 	var m Module
 	err := readJSON(filepath.Join(moduleDir(project, name), "manifest.json"), &m)
 	return m, err
 }
 
 func GetState(project, name string) State {
+	if ValidateIdent(project) != nil || ValidateIdent(name) != nil {
+		return State{}
+	}
 	var s State
 	_ = readJSON(filepath.Join(moduleDir(project, name), "state.json"), &s)
 	return s
@@ -340,6 +384,12 @@ func putState(project, name string, s State) error {
 
 // RecordAttempt notes a fetch attempt; err != nil appends to the error list (kept to the last 5).
 func RecordAttempt(project, name string, err error) {
+	unlock, lerr := lockState(project, name)
+	if lerr != nil {
+		return
+	}
+	defer unlock()
+
 	s := GetState(project, name)
 	s.LastAttempt = time.Now().UTC()
 	if err != nil {
@@ -369,6 +419,12 @@ func PutFiles(project, name string, files []File) (changed bool, err error) {
 // or not, so a store holding more versions than the limit is trimmed on the next fetch.
 // State.Versions keeps counting versions written; pruning does not lower it.
 func PutFilesWithValidators(project, name string, files []File, etag, lastModified string) (changed bool, err error) {
+	unlock, err := lockState(project, name)
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
+
 	now := time.Now().UTC()
 	s := GetState(project, name)
 	prev, _ := latestIndex(project, name)
@@ -435,6 +491,12 @@ func PutFilesWithValidators(project, name string, files []File, etag, lastModifi
 // and leaves versions, changed_since, and stored blobs untouched. Fails closed when no baseline
 // snapshot is stored yet.
 func TouchNotModified(project, name, etag, lastModified string) error {
+	unlock, err := lockState(project, name)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
 	prev, _ := latestIndex(project, name)
 	if prev == nil || len(prev.Paths) == 0 {
 		s := GetState(project, name)
@@ -522,6 +584,12 @@ func Paths(project, name string) []string {
 
 // LatestPath returns the stored content and mime type of one path of a module.
 func LatestPath(project, name, path string) ([]byte, string, error) {
+	unlock, err := lockState(project, name)
+	if err != nil {
+		return nil, "", err
+	}
+	defer unlock()
+
 	idx, dir := latestIndex(project, name)
 	if idx == nil {
 		return nil, "", fmt.Errorf("module %s/%s has no stored version yet", project, name)
@@ -536,24 +604,42 @@ func LatestPath(project, name, path string) ([]byte, string, error) {
 
 // Latest returns the index for news, package/screenshot/tooled bundles, and single-path modules.
 // Other multi-path modules (such as folders and pages) return joined content, each under a "## <path>" line.
+// Reads consistently from a single version snapshot under the per-module lock.
 func Latest(project, name string) ([]byte, string, error) {
-	if m, err := Get(project, name); err == nil && (m.Shape == "news" || m.Capture == "package" || m.Capture == "screenshot" || len(m.Tools) > 0 || m.Reader != "") {
-		if content, mime, err := LatestPath(project, name, Path); err == nil {
-			return content, mime, nil
-		}
+	unlock, err := lockState(project, name)
+	if err != nil {
+		return nil, "", err
 	}
-	paths := Paths(project, name)
-	if len(paths) == 0 {
+	defer unlock()
+
+	idx, dir := latestIndex(project, name)
+	if idx == nil || len(idx.Paths) == 0 {
 		return nil, "", fmt.Errorf("module %s/%s has no stored version yet", project, name)
 	}
+	if m, err := Get(project, name); err == nil && (m.Shape == "news" || m.Capture == "package" || m.Capture == "screenshot" || len(m.Tools) > 0 || m.Reader != "") {
+		if e, ok := idx.Paths[Path]; ok {
+			content, rerr := os.ReadFile(filepath.Join(dir, "blobs", e.SHA256))
+			if rerr == nil {
+				return content, e.MIMEType, nil
+			}
+		}
+	}
+	paths := make([]string, 0, len(idx.Paths))
+	for p := range idx.Paths {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
 	if len(paths) == 1 {
-		return LatestPath(project, name, paths[0])
+		e := idx.Paths[paths[0]]
+		content, rerr := os.ReadFile(filepath.Join(dir, "blobs", e.SHA256))
+		return content, e.MIMEType, rerr
 	}
 	var b []byte
 	for _, p := range paths {
-		c, _, err := LatestPath(project, name, p)
-		if err != nil {
-			return nil, "", err
+		e := idx.Paths[p]
+		c, rerr := os.ReadFile(filepath.Join(dir, "blobs", e.SHA256))
+		if rerr != nil {
+			return nil, "", rerr
 		}
 		b = append(b, []byte("## "+p+"\n")...)
 		b = append(b, c...)

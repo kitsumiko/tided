@@ -76,14 +76,20 @@ type day struct {
 }
 
 func counterPath(harness string, t time.Time) string {
+	// Never allow '.' or path separators into the harness segment so clientInfo.Name=".."
+	// cannot traverse outside <TIDED_HOME>/budget/.
 	h := strings.Map(func(r rune) rune {
-		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.' {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' {
 			return r
 		}
 		return '_'
 	}, harness)
+	h = strings.Trim(h, "_")
 	if h == "" {
 		h = "unknown"
+	}
+	if len(h) > 64 {
+		h = h[:64]
 	}
 	return filepath.Join(store.Root(), "budget", h, t.UTC().Format("2006-01-02")+".json")
 }
@@ -98,9 +104,15 @@ func Used(harness string, now time.Time) int {
 	return d.Tokens
 }
 
-// Charge adds tokens to the harness's counter for today.
+// Charge atomically adds tokens to the harness's counter for today under a cross-process lock.
 func Charge(harness string, now time.Time, tokens int) error {
 	p := counterPath(harness, now)
+	unlock, err := store.LockPath(p + ".lock")
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
 	var d day
 	if b, err := os.ReadFile(p); err == nil {
 		_ = json.Unmarshal(b, &d)
@@ -110,8 +122,29 @@ func Charge(harness string, now time.Time, tokens int) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
-	b, _ := json.Marshal(d)
-	return os.WriteFile(p, b, 0o644)
+	b, err := json.Marshal(d)
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(p), ".budget-")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	if _, err := f.Write(b); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, p); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 // Decision is what a read may return under the ceilings.

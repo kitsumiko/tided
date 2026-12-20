@@ -14,6 +14,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/tided-io/tided/internal/budget"
 	"github.com/tided-io/tided/internal/fetch"
 	"github.com/tided-io/tided/internal/freshness"
 	"github.com/tided-io/tided/internal/news"
@@ -92,16 +93,21 @@ func Load(path string) (*Manifest, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	for _, key := range metadata.Undecoded() {
-		if strings.HasPrefix(key.String(), "module.news.") {
-			return nil, fmt.Errorf("%s: unknown news option %s", path, key.String())
+		ks := key.String()
+		if strings.HasPrefix(ks, "module.news.") {
+			return nil, fmt.Errorf("%s: unknown news option %s", path, ks)
 		}
-		if strings.HasPrefix(key.String(), "module.freshness.") {
-			return nil, fmt.Errorf("%s: unknown freshness option %s", path, key.String())
+		if strings.HasPrefix(ks, "module.freshness.") {
+			return nil, fmt.Errorf("%s: unknown freshness option %s", path, ks)
 		}
+		return nil, fmt.Errorf("%s: unknown manifest option %s", path, ks)
 	}
 	m.Path = path
 	if m.Project.Name == "" {
 		m.Project.Name = filepath.Base(filepath.Dir(path))
+	}
+	if err := store.ValidateIdent(m.Project.Name); err != nil {
+		return nil, fmt.Errorf("%s: project name: %w", path, err)
 	}
 	if m.Budget.BytesPerFetch == "" {
 		m.Budget.BytesPerFetch = "8MB"
@@ -115,11 +121,20 @@ func Load(path string) (*Manifest, error) {
 	if m.Budget.TokensPerDay == 0 {
 		m.Budget.TokensPerDay = 400000
 	}
+	if m.Budget.TokensPerRead < 0 || m.Budget.TokensPerDay < 0 {
+		return nil, fmt.Errorf("%s: budget token ceilings must be non-negative", path)
+	}
+	if _, err := budget.Parse(m.Budget.BytesPerFetch, m.Budget.BytesPerRead, m.Budget.TokensPerRead, m.Budget.TokensPerDay); err != nil {
+		return nil, fmt.Errorf("%s: budget: %w", path, err)
+	}
 	seen := map[string]bool{}
 	for i := range m.Modules {
 		mod := &m.Modules[i]
 		if mod.Name == "" || mod.Source == "" {
 			return nil, fmt.Errorf("%s: module %d needs name and source", path, i+1)
+		}
+		if err := store.ValidateIdent(mod.Name); err != nil {
+			return nil, fmt.Errorf("%s: module %d name: %w", path, i+1, err)
 		}
 		if seen[mod.Name] {
 			return nil, fmt.Errorf("%s: module name %q declared twice", path, mod.Name)
@@ -243,13 +258,33 @@ func Load(path string) (*Manifest, error) {
 				}
 			}
 		case "folder":
-			// a folder source is a path relative to the manifest; stored absolute
-			if !filepath.IsAbs(mod.Source) {
-				mod.Source = filepath.Clean(filepath.Join(filepath.Dir(path), mod.Source))
+			// A folder source declared in tided.toml must stay confined inside the manifest's
+			// directory (after resolving symlinks) so untrusted repos cannot exfiltrate ~/.ssh or /etc.
+			baseDir, err := filepath.Abs(filepath.Dir(path))
+			if err != nil {
+				return nil, fmt.Errorf("%s: resolve manifest dir: %w", path, err)
 			}
-			if st, err := os.Stat(mod.Source); err != nil || !st.IsDir() {
+			baseReal, err := filepath.EvalSymlinks(baseDir)
+			if err != nil {
+				baseReal = baseDir
+			}
+			resolved := mod.Source
+			if !filepath.IsAbs(resolved) {
+				resolved = filepath.Clean(filepath.Join(baseDir, resolved))
+			}
+			st, err := os.Stat(resolved)
+			if err != nil || !st.IsDir() {
 				return nil, fmt.Errorf("%s: module %q folder %q: not a directory", path, mod.Name, mod.Source)
 			}
+			targetReal, err := filepath.EvalSymlinks(resolved)
+			if err != nil {
+				return nil, fmt.Errorf("%s: module %q folder %q: %w", path, mod.Name, mod.Source, err)
+			}
+			rel, err := filepath.Rel(baseReal, targetReal)
+			if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
+				return nil, fmt.Errorf("%s: module %q folder %q escapes manifest directory", path, mod.Name, mod.Source)
+			}
+			mod.Source = targetReal
 			if mod.Schedule == "1h" {
 				mod.Schedule = "10s" // refreshed on change: the daemon's tick re-reads it and stores only when it differs
 			}
