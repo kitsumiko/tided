@@ -1,0 +1,305 @@
+// Package netguard enforces dial-time SSRF protection (blocking loopback, RFC1918 private nets,
+// link-local / cloud metadata IMDS, CGNAT, multicast, reserved, and DNS-rebinding targets) and
+// provides cross-platform subprocess process-group cleanup helpers.
+package netguard
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// EnvAllowLoopback is the explicit opt-in environment variable permitting loopback (127.0.0.0/8,
+// ::1, localhost) targets for local test harnesses and development fixtures. Even when set to "1",
+// cloud metadata (169.254.0.0/16), RFC1918 private LANs, CGNAT, and 0.0.0.0/8 remain strictly blocked.
+const EnvAllowLoopback = "TIDED_ALLOW_LOOPBACK"
+
+// Policy controls which IP ranges and hostnames SafeDialContext permits.
+// Zero value is fail-closed public-internet only.
+type Policy struct {
+	// AllowLoopback permits 127.0.0.0/8, ::1, and localhost/.localhost (still blocking IMDS,
+	// RFC1918 private LANs, CGNAT, 0.0.0.0/8, and reserved ranges).
+	AllowLoopback bool
+	// AllowPrivate permits RFC1918 / IPv6 ULA private networks (used only when an explicit
+	// caller opts into local/private endpoints). Cloud metadata (169.254.0.0/16, fe80::/10,
+	// 100.100.100.200) and 0.0.0.0/8 are ALWAYS blocked regardless of this flag.
+	AllowPrivate bool
+}
+
+// DefaultPolicy returns the fail-closed public-only policy, honoring TIDED_ALLOW_LOOPBACK=1
+// when explicitly configured for local fixtures.
+func DefaultPolicy() Policy {
+	return Policy{AllowLoopback: AllowLoopbackFromEnv()}
+}
+
+// AllowLoopbackFromEnv reports whether TIDED_ALLOW_LOOPBACK is explicitly set to "1" or "true".
+func AllowLoopbackFromEnv() bool {
+	v := strings.TrimSpace(os.Getenv(EnvAllowLoopback))
+	return v == "1" || strings.EqualFold(v, "true")
+}
+
+var (
+	blockedAlwaysV4 = []netip.Prefix{
+		netip.MustParsePrefix("0.0.0.0/8"),       // "this network" (0.1.2.3 etc.)
+		netip.MustParsePrefix("100.64.0.0/10"),   // CGNAT / shared address space (incl. 100.100.100.200)
+		netip.MustParsePrefix("169.254.0.0/16"),  // Link-local & AWS/GCP/Azure/ECS IMDS
+		netip.MustParsePrefix("192.0.0.0/24"),    // IETF protocol assignments
+		netip.MustParsePrefix("192.0.2.0/24"),    // TEST-NET-1
+		netip.MustParsePrefix("198.18.0.0/15"),   // Benchmarking
+		netip.MustParsePrefix("198.51.100.0/24"), // TEST-NET-2
+		netip.MustParsePrefix("203.0.113.0/24"),  // TEST-NET-3
+		netip.MustParsePrefix("224.0.0.0/4"),     // Multicast
+		netip.MustParsePrefix("240.0.0.0/4"),     // Reserved / Broadcast
+	}
+	privateV4 = []netip.Prefix{
+		netip.MustParsePrefix("10.0.0.0/8"),
+		netip.MustParsePrefix("172.16.0.0/12"),
+		netip.MustParsePrefix("192.168.0.0/16"),
+	}
+	loopbackV4 = netip.MustParsePrefix("127.0.0.0/8")
+
+	blockedAlwaysV6 = []netip.Prefix{
+		netip.MustParsePrefix("::/128"),        // Unspecified
+		netip.MustParsePrefix("100::/64"),      // Discard-only
+		netip.MustParsePrefix("2001:db8::/32"), // Documentation
+		netip.MustParsePrefix("fe80::/10"),     // Link-local
+		netip.MustParsePrefix("ff00::/8"),      // Multicast
+	}
+	privateV6  = netip.MustParsePrefix("fc00::/7") // Unique local address (ULA)
+	loopbackV6 = netip.MustParsePrefix("::1/128")
+)
+
+// ValidateAddr enforces SSRF IP policy on a single parsed IP address (unmapping IPv4-in-IPv6 first).
+func ValidateAddr(addr netip.Addr, p Policy) error {
+	if !addr.IsValid() {
+		return errors.New("netguard: invalid IP address")
+	}
+	ip := addr.Unmap()
+	if ip.Is4() {
+		if loopbackV4.Contains(ip) {
+			if p.AllowLoopback {
+				return nil
+			}
+			return fmt.Errorf("netguard: loopback address %s is blocked", ip)
+		}
+		for _, pfx := range blockedAlwaysV4 {
+			if pfx.Contains(ip) {
+				return fmt.Errorf("netguard: restricted address %s (%s) is blocked", ip, pfx)
+			}
+		}
+		for _, pfx := range privateV4 {
+			if pfx.Contains(ip) {
+				if p.AllowPrivate {
+					return nil
+				}
+				return fmt.Errorf("netguard: private address %s is blocked", ip)
+			}
+		}
+		return nil
+	}
+	if loopbackV6.Contains(ip) {
+		if p.AllowLoopback {
+			return nil
+		}
+		return fmt.Errorf("netguard: loopback address %s is blocked", ip)
+	}
+	for _, pfx := range blockedAlwaysV6 {
+		if pfx.Contains(ip) {
+			return fmt.Errorf("netguard: restricted address %s (%s) is blocked", ip, pfx)
+		}
+	}
+	if privateV6.Contains(ip) {
+		if p.AllowPrivate {
+			return nil
+		}
+		return fmt.Errorf("netguard: private address %s is blocked", ip)
+	}
+	return nil
+}
+
+// ParseAltIPv4 detects alternate IPv4 host encodings accepted by OS resolvers (decimal integer
+// 2130706433, hex 0x7f000001, octal 0177.0.0.1, and 2- or 3-part shorthand like 127.1 or
+// 169.254.43518) that netip.ParseAddr rejects.
+func ParseAltIPv4(host string) (netip.Addr, bool) {
+	h := strings.TrimSpace(host)
+	if h == "" {
+		return netip.Addr{}, false
+	}
+	if addr, err := netip.ParseAddr(h); err == nil {
+		return addr.Unmap(), true
+	}
+	parts := strings.Split(h, ".")
+	if len(parts) < 1 || len(parts) > 4 {
+		return netip.Addr{}, false
+	}
+	nums := make([]uint64, len(parts))
+	for i, part := range parts {
+		if part == "" {
+			return netip.Addr{}, false
+		}
+		v, ok := parseIPv4Part(part)
+		if !ok {
+			return netip.Addr{}, false
+		}
+		nums[i] = v
+	}
+	var ip uint32
+	switch len(nums) {
+	case 1:
+		if nums[0] > 0xffffffff {
+			return netip.Addr{}, false
+		}
+		ip = uint32(nums[0])
+	case 2:
+		if nums[0] > 0xff || nums[1] > 0xffffff {
+			return netip.Addr{}, false
+		}
+		ip = uint32(nums[0]<<24 | nums[1])
+	case 3:
+		if nums[0] > 0xff || nums[1] > 0xff || nums[2] > 0xffff {
+			return netip.Addr{}, false
+		}
+		ip = uint32(nums[0]<<24 | nums[1]<<16 | nums[2])
+	case 4:
+		if nums[0] > 0xff || nums[1] > 0xff || nums[2] > 0xff || nums[3] > 0xff {
+			return netip.Addr{}, false
+		}
+		ip = uint32(nums[0]<<24 | nums[1]<<16 | nums[2]<<8 | nums[3])
+	}
+	return netip.AddrFrom4([4]byte{byte(ip >> 24), byte(ip >> 16), byte(ip >> 8), byte(ip)}), true
+}
+
+func parseIPv4Part(s string) (uint64, bool) {
+	low := strings.ToLower(s)
+	switch {
+	case strings.HasPrefix(low, "0x"):
+		if len(low) < 3 {
+			return 0, false
+		}
+		v, err := strconv.ParseUint(low[2:], 16, 64)
+		return v, err == nil
+	case len(low) > 1 && low[0] == '0':
+		v, err := strconv.ParseUint(low[1:], 8, 64)
+		return v, err == nil
+	default:
+		v, err := strconv.ParseUint(low, 10, 64)
+		return v, err == nil
+	}
+}
+
+// ValidateHost checks a hostname or IP literal (without port) before DNS resolution.
+// Always rejects cloud metadata hostnames and non-canonical IPv4 encodings pointing to blocked IPs.
+func ValidateHost(host string, p Policy) error {
+	h := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if h == "" {
+		return errors.New("netguard: empty host")
+	}
+	if h == "metadata.google.internal" || h == "metadata" || h == "metadata.goog" {
+		return fmt.Errorf("netguard: metadata host %q is blocked", host)
+	}
+	if !p.AllowPrivate && strings.HasSuffix(h, ".internal") {
+		return fmt.Errorf("netguard: internal host %q is blocked", host)
+	}
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		if p.AllowLoopback {
+			return nil
+		}
+		return fmt.Errorf("netguard: loopback host %q is blocked", host)
+	}
+	if addr, err := netip.ParseAddr(h); err == nil {
+		return ValidateAddr(addr, p)
+	}
+	if addr, ok := ParseAltIPv4(h); ok {
+		return ValidateAddr(addr, p)
+	}
+	if ip := net.ParseIP(h); ip != nil {
+		if addr, ok := netip.AddrFromSlice(ip); ok {
+			return ValidateAddr(addr, p)
+		}
+	}
+	return nil
+}
+
+// ResolveAndValidate resolves host (with optional port stripped) and checks every returned IP
+// against p. Returns the validated IPs in resolver order.
+func ResolveAndValidate(ctx context.Context, host string, p Policy) ([]netip.Addr, error) {
+	if err := ValidateHost(host, p); err != nil {
+		return nil, err
+	}
+	h := strings.TrimSpace(host)
+	if addr, ok := ParseAltIPv4(h); ok {
+		if err := ValidateAddr(addr, p); err != nil {
+			return nil, err
+		}
+		return []netip.Addr{addr}, nil
+	}
+	ips, err := net.DefaultResolver.LookupIPAddr(ctx, h)
+	if err != nil {
+		return nil, err
+	}
+	if len(ips) == 0 {
+		return nil, fmt.Errorf("netguard: no IP addresses resolved for %q", host)
+	}
+	out := make([]netip.Addr, 0, len(ips))
+	for _, ipa := range ips {
+		addr, ok := netip.AddrFromSlice(ipa.IP)
+		if !ok {
+			return nil, fmt.Errorf("netguard: unparseable resolved IP for %q", host)
+		}
+		if err := ValidateAddr(addr, p); err != nil {
+			return nil, fmt.Errorf("netguard: host %q resolved to blocked address: %w", host, err)
+		}
+		out = append(out, addr.Unmap())
+	}
+	return out, nil
+}
+
+// SafeDialContext returns a net.Dialer-compatible DialContext that resolves DNS once, validates
+// EVERY resolved IP against policy p, and dials the validated IP literal directly so DNS rebinding
+// between lookup and connect is impossible.
+func SafeDialContext(base *net.Dialer, p Policy) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	if base == nil {
+		base = &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+	}
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, fmt.Errorf("netguard: invalid dial address %q: %w", address, err)
+		}
+		addrs, err := ResolveAndValidate(ctx, host, p)
+		if err != nil {
+			return nil, err
+		}
+		var lastErr error
+		for _, ip := range addrs {
+			conn, dialErr := base.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+			if dialErr == nil {
+				return conn, nil
+			}
+			lastErr = dialErr
+		}
+		return nil, lastErr
+	}
+}
+
+// NewSafeTransport constructs an *http.Transport with dial-time SSRF enforcement, HTTP/2 pooling,
+// and conservative connection reuse settings suitable for single-host and multi-origin fetching.
+func NewSafeTransport(p Policy) *http.Transport {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.DialContext = SafeDialContext(&net.Dialer{
+		Timeout:   30 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}, p)
+	tr.ForceAttemptHTTP2 = true
+	tr.MaxIdleConns = 256
+	tr.MaxIdleConnsPerHost = 32
+	tr.IdleConnTimeout = 90 * time.Second
+	return tr
+}
