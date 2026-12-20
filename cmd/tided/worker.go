@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -135,9 +136,19 @@ func canonicalJSON(v any) string {
 }
 
 // fetchWorkerCommand implements the isolated `tided fetch-worker` child process (R-17).
-// It reads one WorkerRequest JSON object from stdin, fetches and shapes the target source,
-// and emits one WorkerResponse JSON object on stdout with zero access to the module store.
-func fetchWorkerCommand() error {
+// Without -pool, it reads one WorkerRequest JSON object from stdin and emits one WorkerResponse
+// on stdout. With -pool, it serves newline-delimited PoolRequest/PoolResponse streams over stdio
+// sharing a single polite HTTP/2 Client and compiled 15m robots.txt cache (DR-010).
+func fetchWorkerCommand(args []string) error {
+	fs := flag.NewFlagSet("fetch-worker", flag.ContinueOnError)
+	pool := fs.Bool("pool", false, "serve NDJSON pooled requests over stdin/stdout")
+	conc := fs.Int("concurrency", fetch.DefaultPoolSlotConcurrency, "max concurrent in-flight requests in pool mode")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *pool {
+		return fetch.ServeWorkerPool(context.Background(), os.Stdin, os.Stdout, *conc)
+	}
 	raw, err := io.ReadAll(io.LimitReader(os.Stdin, 2<<20))
 	if err != nil {
 		return fmt.Errorf("read request: %w", err)

@@ -277,7 +277,7 @@ func main() {
 	}
 	cmd, args := os.Args[1], os.Args[2:]
 	if cmd == "fetch-worker" {
-		if err := fetchWorkerCommand(); err != nil {
+		if err := fetchWorkerCommand(args); err != nil {
 			fmt.Fprintln(os.Stderr, "fetch-worker:", err)
 			os.Exit(1)
 		}

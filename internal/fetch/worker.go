@@ -98,16 +98,17 @@ func ExecuteWorker(ctx context.Context, req WorkerRequest) WorkerResponse {
 	return ExecuteWorkerWithClient(ctx, NewClient(), req)
 }
 
-// ExecuteWorkerWithClient executes a worker request against a supplied Client (used by tests and the worker entrypoint).
+// ExecuteWorkerWithClient executes a worker request against a supplied Client without mutating
+// shared client fields, so it is safe to call concurrently from a pooled fetch-worker process.
 func ExecuteWorkerWithClient(ctx context.Context, c *Client, req WorkerRequest) WorkerResponse {
 	if c == nil {
 		c = NewClient()
 	}
 	if req.HostIntervalMS > 0 {
-		c.MinInterval = time.Duration(req.HostIntervalMS) * time.Millisecond
+		ctx = withMinInterval(ctx, time.Duration(req.HostIntervalMS)*time.Millisecond)
 	}
 	if req.MaxConcurrent > 0 {
-		c.MaxConcurrent = req.MaxConcurrent
+		ctx = withMaxConcurrent(ctx, req.MaxConcurrent)
 	}
 	maxBytes := req.MaxBytes
 	if maxBytes <= 0 {

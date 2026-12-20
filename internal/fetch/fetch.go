@@ -80,11 +80,12 @@ type Client struct {
 	Now            func() time.Time
 	Sleep          func(context.Context, time.Duration) error
 
-	mu     sync.Mutex
-	rules  map[string]robotsEntry
-	last   map[string]time.Time
-	delays map[string]time.Duration
-	sems   map[string]chan struct{}
+	mu           sync.Mutex
+	rules        map[string]robotsEntry
+	robotsFlight map[string]chan struct{}
+	last         map[string]time.Time
+	delays       map[string]time.Duration
+	sems         map[string]chan struct{}
 }
 
 // NewClient constructs a polite HTTP fetcher with dial-time SSRF protection, HTTP/2 pooling,
@@ -203,6 +204,9 @@ func (c *Client) initMapsLocked() {
 	if c.rules == nil {
 		c.rules = map[string]robotsEntry{}
 	}
+	if c.robotsFlight == nil {
+		c.robotsFlight = map[string]chan struct{}{}
+	}
 	if c.last == nil {
 		c.last = map[string]time.Time{}
 	}
@@ -214,12 +218,31 @@ func (c *Client) initMapsLocked() {
 	}
 }
 
+type (
+	ctxMinIntervalKey   struct{}
+	ctxMaxConcurrentKey struct{}
+)
+
+// withMinInterval attaches a per-request minimum host interval without mutating a shared Client.
+func withMinInterval(ctx context.Context, d time.Duration) context.Context {
+	return context.WithValue(ctx, ctxMinIntervalKey{}, d)
+}
+
+// withMaxConcurrent attaches a per-request per-origin concurrency ceiling without mutating a shared Client.
+func withMaxConcurrent(ctx context.Context, n int) context.Context {
+	return context.WithValue(ctx, ctxMaxConcurrentKey{}, n)
+}
+
 func (c *Client) acquireOrigin(ctx context.Context, origin string) (func(), error) {
+	limit := c.maxConcurrent()
+	if v, ok := ctx.Value(ctxMaxConcurrentKey{}).(int); ok && v > 0 {
+		limit = v
+	}
 	c.mu.Lock()
 	c.initMapsLocked()
 	sem, ok := c.sems[origin]
 	if !ok {
-		sem = make(chan struct{}, c.maxConcurrent())
+		sem = make(chan struct{}, limit)
 		c.sems[origin] = sem
 	}
 	c.mu.Unlock()
@@ -257,6 +280,9 @@ func (c *Client) waitForOrigin(ctx context.Context, origin string) error {
 	c.initMapsLocked()
 	now := c.now()
 	gap := c.minInterval()
+	if v, ok := ctx.Value(ctxMinIntervalKey{}).(time.Duration); ok && v >= 0 {
+		gap = v
+	}
 	if d := c.delays[origin]; d > gap {
 		gap = d
 	}
@@ -362,29 +388,46 @@ func isHTMLRobotsBody(ct string, body []byte) bool {
 }
 
 func (c *Client) ensureRobotsEntry(ctx context.Context, origin string) (robotsEntry, error) {
-	c.mu.Lock()
-	c.initMapsLocked()
-	entry, ok := c.rules[origin]
-	fresh := ok && c.now().Sub(entry.fetchedAt) < c.robotsTTL()
-	c.mu.Unlock()
+	for {
+		c.mu.Lock()
+		c.initMapsLocked()
+		entry, ok := c.rules[origin]
+		if ok && c.now().Sub(entry.fetchedAt) < c.robotsTTL() {
+			c.mu.Unlock()
+			return entry, nil
+		}
+		if waitCh, inFlight := c.robotsFlight[origin]; inFlight {
+			c.mu.Unlock()
+			select {
+			case <-waitCh:
+				continue
+			case <-ctx.Done():
+				return robotsEntry{}, ctx.Err()
+			}
+		}
+		waitCh := make(chan struct{})
+		c.robotsFlight[origin] = waitCh
+		c.mu.Unlock()
 
-	if fresh {
-		return entry, nil
-	}
-	robotsURL, err := parseWebURL(origin + "/robots.txt")
-	if err != nil {
-		return robotsEntry{}, fmt.Errorf("robots check: %w", err)
-	}
-	fetchedEntry, err := c.fetchRobots(ctx, robotsURL)
-	if err != nil {
+		robotsURL, err := parseWebURL(origin + "/robots.txt")
+		var fetchedEntry robotsEntry
+		if err != nil {
+			err = fmt.Errorf("robots check: %w", err)
+		} else {
+			fetchedEntry, err = c.fetchRobots(ctx, robotsURL)
+		}
+
+		c.mu.Lock()
+		c.initMapsLocked()
+		if err == nil {
+			fetchedEntry.fetchedAt = c.now()
+			c.rules[origin] = fetchedEntry
+		}
+		delete(c.robotsFlight, origin)
+		close(waitCh)
+		c.mu.Unlock()
 		return fetchedEntry, err
 	}
-	fetchedEntry.fetchedAt = c.now()
-	c.mu.Lock()
-	c.initMapsLocked()
-	c.rules[origin] = fetchedEntry
-	c.mu.Unlock()
-	return fetchedEntry, nil
 }
 
 // RobotsInfo fetches (or reuses cached) robots.txt for rawURL's origin, applies Crawl-delay
