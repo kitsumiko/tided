@@ -1,6 +1,6 @@
 # Limitations
 
-TIDED is in pre-0.1 private development. This page lists every known behavioral boundary and
+TIDED is in pre-0.1 public development under Apache-2.0. This page lists every known behavioral boundary and
 unfinished phase item so readers can judge what works today versus what remains planned.
 [docs/PHASES.md](../PHASES.md) is authoritative for milestone state.
 
