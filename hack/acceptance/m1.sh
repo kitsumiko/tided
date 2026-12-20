@@ -59,9 +59,11 @@ def recv(): return json.loads(p.stdout.readline())
 send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "m1gate", "version": "0"}}}); recv()
 send({"jsonrpc": "2.0", "method": "notifications/initialized"})
 send({"jsonrpc": "2.0", "id": 2, "method": "resources/read", "params": {"uri": "tided://%s/docs/index" % sys.argv[2]}})
-env = json.loads(recv()["result"]["contents"][0]["text"])
+contents = recv()["result"]["contents"]
+env = json.loads(contents[0]["text"])
+fenced = contents[1]["text"] if len(contents) > 1 else ""
 p.stdin.close(); p.wait(timeout=5)
-sys.exit(0 if "Home" in env["content"] and env["fresh_as_of"] else 1)
+sys.exit(0 if env.get("framing") == "delimited" and "Home" in fenced and env["fresh_as_of"] else 1)
 EOF
 done
 

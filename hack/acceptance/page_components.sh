@@ -286,10 +286,16 @@ send({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
     "arguments": {"module": "tables-only", "max_bytes": 32768},
 }})
 read_resp = json.loads(proc.stdout.readline())
-text = read_resp["result"]["content"][0]["text"]
-env = json.loads(text)
+blocks = read_resp["result"]["content"]
+env = json.loads(blocks[0]["text"])
 assert env["content_type"] == "application/json"
-doc = json.loads(env["content"])
+assert env["framing"] == "delimited" and env["delimiter_id"]
+nonce = env["delimiter_id"]
+fenced = blocks[1]["text"]
+open_tag = f'<tided-data id="{nonce}">\n'
+close_tag = f'\n</tided-data id="{nonce}">'
+raw_doc = fenced[fenced.index(open_tag) + len(open_tag):fenced.rindex(close_tag)]
+doc = json.loads(raw_doc)
 assert doc["schema"] == "tided.page-components/v1"
 assert doc["tables"][0]["rows"][0][1] == "USD 540"
 

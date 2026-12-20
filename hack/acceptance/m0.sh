@@ -54,10 +54,12 @@ def recv(): return json.loads(p.stdout.readline())
 send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "m0gate", "version": "0"}}}); recv()
 send({"jsonrpc": "2.0", "method": "notifications/initialized"})
 send({"jsonrpc": "2.0", "id": 2, "method": "resources/read", "params": {"uri": "tided://m0gate/about/index"}})
-env = json.loads(recv()["result"]["contents"][0]["text"])
+contents = recv()["result"]["contents"]
+env = json.loads(contents[0]["text"])
+fenced = contents[1]["text"] if len(contents) > 1 else ""
 p.stdin.close(); p.wait(timeout=5)
-ok = "M0GATE" in env["content"] and env["fresh_as_of"] and env["changed_since"] and not env["stale"]
-print("envelope:", {k: env[k] for k in ("fresh_as_of", "changed_since", "stale", "bytes", "tokens_estimate", "truncated")})
+ok = env.get("framing") == "delimited" and env.get("delimiter_id") and "M0GATE" in fenced and env["fresh_as_of"] and env["changed_since"] and not env["stale"]
+print("envelope:", {k: env[k] for k in ("fresh_as_of", "changed_since", "stale", "bytes", "tokens_estimate", "truncated", "framing")})
 sys.exit(0 if ok else 1)
 EOF
 

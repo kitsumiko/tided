@@ -294,19 +294,29 @@ send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
 assert "result" in json.loads(proc.stdout.readline())
 send({"jsonrpc": "2.0", "method": "notifications/initialized"})
 
+def unwrap(resp):
+    blocks = resp["result"]["content"]
+    meta = json.loads(blocks[0]["text"])
+    assert meta["framing"] == "delimited" and meta["delimiter_id"]
+    nonce = meta["delimiter_id"]
+    fenced = blocks[1]["text"]
+    open_tag = f'<tided-data id="{nonce}">\n'
+    close_tag = f'\n</tided-data id="{nonce}">'
+    return meta, fenced[fenced.index(open_tag) + len(open_tag):fenced.rindex(close_tag)]
+
 send({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
     "name": "tided_read",
     "arguments": {"module": "fares-pkg", "max_bytes": 32768},
 }})
-env1 = json.loads(json.loads(proc.stdout.readline())["result"]["content"][0]["text"])
-assert json.loads(env1["content"])["schema"] == "tided.capture-package/v1"
+_, body1 = unwrap(json.loads(proc.stdout.readline()))
+assert json.loads(body1)["schema"] == "tided.capture-package/v1"
 
 send({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
     "name": "tided_read",
     "arguments": {"module": "fares-pkg", "path": "redirects.json", "max_bytes": 32768},
 }})
-env2 = json.loads(json.loads(proc.stdout.readline())["result"]["content"][0]["text"])
-assert json.loads(env2["content"])["schema"] == "tided.redirect-trace/v1"
+_, body2 = unwrap(json.loads(proc.stdout.readline()))
+assert json.loads(body2)["schema"] == "tided.redirect-trace/v1"
 
 proc.stdin.close()
 proc.wait(timeout=10)

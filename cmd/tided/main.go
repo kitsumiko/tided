@@ -486,6 +486,7 @@ func main() {
 		maxBytes := fs.Int("max-bytes", 0, "most bytes to return (the project's bytes_per_read at most)")
 		harness := fs.String("harness", "cli", "harness name the read is charged to")
 		path := fs.String("path", "", "one stored path (news defaults to its index; folders default to joined content)")
+		framing := fs.String("framing", envelope.FramingNone, "DR-008 framing mode: none (default JSON) or delimited (two-block nonce fence)")
 		var name string
 		if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 			name, args = args[0], args[1:]
@@ -509,7 +510,20 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		fmt.Println(envelope.ReadWithMeta(uri, m, content, mime, *start, *maxBytes, *harness).JSON())
+		env := envelope.ReadWithMeta(uri, m, content, mime, *start, *maxBytes, *harness)
+		switch strings.ToLower(strings.TrimSpace(*framing)) {
+		case "", envelope.FramingNone:
+			fmt.Println(env.JSON())
+		case envelope.FramingDelimited:
+			metaJSON, fenced, _ := envelope.FrameDelimited(env)
+			fmt.Println(metaJSON)
+			if fenced != "" {
+				fmt.Println(fenced)
+			}
+		default:
+			fmt.Fprintf(os.Stderr, "read: unknown -framing %q (want none or delimited)\n", *framing)
+			os.Exit(2)
+		}
 	case "grep":
 		var name, pattern string
 		if len(args) > 1 && !strings.HasPrefix(args[0], "-") {
@@ -558,9 +572,10 @@ func main() {
 			fmt.Printf("daemon: running (pid %d, store %s)\n", pid, store.Root())
 		}
 	case "mcp":
+		framing := fs.String("framing", envelope.FramingDelimited, "DR-008 framing mode: delimited (default) or none")
 		_ = fs.Parse(args)
 		applyManifest()
-		if err := mcpserver.Run(context.Background(), *project); err != nil {
+		if err := mcpserver.RunWithFraming(context.Background(), *project, *framing); err != nil {
 			fmt.Fprintln(os.Stderr, "mcp:", err)
 			os.Exit(1)
 		}

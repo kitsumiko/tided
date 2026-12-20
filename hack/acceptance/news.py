@@ -118,14 +118,28 @@ min_interval = "1ms"
         assert "Baseline" in json.loads(read(original_path)["content"])["text"]
         bounded = read(path, 50)
         assert bounded["truncated"] and len(bounded["content"].encode()) == 50
+        def unwrap(blocks):
+            meta = json.loads(blocks[0]["text"])
+            assert meta.get("framing") == "delimited" and meta.get("delimiter_id"), meta
+            nonce = meta["delimiter_id"]
+            fenced = blocks[1]["text"]
+            open_tag = f'<tided-data id="{nonce}">\n'
+            close_tag = f'\n</tided-data id="{nonce}">'
+            i = fenced.index(open_tag) + len(open_tag)
+            j = fenced.rindex(close_tag)
+            return meta, fenced[i:j]
+
         p = start_mcp()
         result = rpc(p, "tools/call", {"name": "tided_read", "arguments": {"module": "advisories"}})
-        assert json.loads(json.loads(result["content"][0]["text"])["content"]) == second
+        _, body = unwrap(result["content"])
+        assert json.loads(body) == second
         result = rpc(p, "tools/call", {"name": "tided_read", "arguments": {"module": "advisories", "path": path, "max_bytes": 50}})
-        assert json.loads(result["content"][0]["text"])["content"] == bounded["content"]
+        _, body_bounded = unwrap(result["content"])
+        assert body_bounded == bounded["content"]
         uri = "tided://news-gate/advisories/" + path
         result = rpc(p, "resources/read", {"uri": uri})
-        assert "Correction" in json.loads(json.loads(result["contents"][0]["text"])["content"])["text"]
+        _, res_body = unwrap(result["contents"])
+        assert "Correction" in json.loads(res_body)["text"]
         before = read()
         mode = "rate"
         run("fetch", "-project", "news-gate", "-force", ok=False)

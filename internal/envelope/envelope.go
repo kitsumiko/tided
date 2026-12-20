@@ -16,26 +16,44 @@ import (
 	"github.com/tided-io/tided/internal/store"
 )
 
+// SchemaVersion identifies the canonical TIDED read envelope JSON contract.
+const SchemaVersion = "tided.envelope/v1"
+
+// Framing modes defined in DR-008.
+const (
+	FramingNone      = "none"
+	FramingDelimited = "delimited"
+)
+
 // Envelope is what every read returns, as JSON in a text block, so the freshness fields survive
 // any client that shows only text.
 type Envelope struct {
-	LastAttempt    string   `json:"last_attempt,omitempty"`
-	NextAttempt    string   `json:"next_attempt,omitempty"`
-	Errors         []string `json:"errors,omitempty"`
-	URI            string   `json:"uri"`
-	Source         string   `json:"source,omitempty"`
-	SHA256         string   `json:"sha256,omitempty"`
-	ContentType    string   `json:"content_type,omitempty"`
-	Binary         bool     `json:"binary,omitempty"`
-	FreshAsOf      string   `json:"fresh_as_of"`
-	ChangedSince   string   `json:"changed_since,omitempty"`
-	Stale          bool     `json:"stale"`
-	Exposure       string   `json:"exposure,omitempty"`
-	Bytes          int      `json:"bytes"`
-	TokensEstimate int      `json:"tokens_estimate"`
-	Truncated      bool     `json:"truncated"`
-	Refused        string   `json:"refused,omitempty"`
-	Content        string   `json:"content"`
+	Schema          string   `json:"schema,omitempty"`
+	LastAttempt     string   `json:"last_attempt,omitempty"`
+	NextAttempt     string   `json:"next_attempt,omitempty"`
+	Errors          []string `json:"errors,omitempty"`
+	URI             string   `json:"uri"`
+	Source          string   `json:"source,omitempty"`
+	SHA256          string   `json:"sha256,omitempty"`
+	ContentType     string   `json:"content_type,omitempty"`
+	Binary          bool     `json:"binary,omitempty"`
+	FreshAsOf       string   `json:"fresh_as_of"`
+	ChangedSince    string   `json:"changed_since,omitempty"`
+	SourceAsOf      string   `json:"source_as_of,omitempty"`
+	SourceAsOfBasis string   `json:"source_as_of_basis,omitempty"`
+	FreshnessTier   string   `json:"freshness_tier,omitempty"`
+	Silent          bool     `json:"silent,omitempty"`
+	Stale           bool     `json:"stale"`
+	Exposure        string   `json:"exposure,omitempty"`
+	Framing         string   `json:"framing,omitempty"`
+	DelimiterID     string   `json:"delimiter_id,omitempty"`
+	ContentAltered  bool     `json:"content_altered,omitempty"`
+	Neutralized     int      `json:"neutralized,omitempty"`
+	Bytes           int      `json:"bytes"`
+	TokensEstimate  int      `json:"tokens_estimate"`
+	Truncated       bool     `json:"truncated"`
+	Refused         string   `json:"refused,omitempty"`
+	Content         string   `json:"content"`
 }
 
 // DefaultMaxBytes is bytes_per_read when no project budget ceiling is set.
@@ -108,8 +126,37 @@ func Build(uri string, m store.Module, content []byte, start, maxBytes int) Enve
 	return BuildWithMeta(uri, m, content, "", start, maxBytes)
 }
 
+func sliceUTF8(content []byte, start, maxBytes int) ([]byte, bool) {
+	if maxBytes <= 0 {
+		maxBytes = DefaultMaxBytes
+	}
+	if start < 0 {
+		start = 0
+	}
+	if start > len(content) {
+		start = len(content)
+	}
+	// If start lands mid-rune on a UTF-8 continuation byte, advance to the next rune boundary.
+	for start > 0 && start < len(content) && (content[start]&0xc0) == 0x80 {
+		start++
+	}
+	end := min(start+maxBytes, len(content))
+	// If end splits a multi-byte UTF-8 rune, step back to the rune's start so output stays valid UTF-8.
+	if end < len(content) {
+		for end > start && (content[end]&0xc0) == 0x80 {
+			end--
+		}
+		if end > start {
+			if r, size := utf8.DecodeLastRune(content[start:end]); r == utf8.RuneError && size == 1 {
+				end--
+			}
+		}
+	}
+	return content[start:end], start > 0 || end < len(content)
+}
+
 // BuildWithMeta makes the envelope for a slice of stored content, attaching source, SHA-256 digest,
-// and MIME content type, and withholding raw bytes when the payload is binary.
+// freshness clocks, and MIME content type, and withholding raw bytes when the payload is binary.
 func BuildWithMeta(uri string, m store.Module, content []byte, mimeType string, start, maxBytes int) Envelope {
 	s := store.GetState(m.Project, m.Name)
 	ct := strings.ToLower(strings.TrimSpace(mimeType))
@@ -120,53 +167,63 @@ func BuildWithMeta(uri string, m store.Module, content []byte, mimeType string, 
 	if m.Exposure != "" && m.Exposure != "default" {
 		exposure = m.Exposure
 	}
+	freshTier := ""
+	silent := false
+	if m.Freshness != nil {
+		ev := store.EvaluateFreshness(m, s, time.Now().UTC())
+		freshTier = ev.Tier
+		silent = ev.Silent
+	}
 	digest := sha256Hex(content)
 	if IsBinary(ct, content) {
 		return Envelope{
-			LastAttempt:    fmtTime(s.LastAttempt),
-			NextAttempt:    fmtTime(s.NextAttempt),
-			Errors:         s.Errors,
-			URI:            uri,
-			Source:         m.Source,
-			SHA256:         digest,
-			ContentType:    ct,
-			Binary:         true,
-			FreshAsOf:      fmtTime(s.FreshAsOf),
-			ChangedSince:   fmtTime(s.ChangedSince),
-			Stale:          store.Stale(m, s),
-			Exposure:       exposure,
-			Bytes:          len(content),
-			TokensEstimate: 0,
-			Truncated:      false,
-			Content:        "",
+			Schema:          SchemaVersion,
+			LastAttempt:     fmtTime(s.LastAttempt),
+			NextAttempt:     fmtTime(s.NextAttempt),
+			Errors:          s.Errors,
+			URI:             uri,
+			Source:          m.Source,
+			SHA256:          digest,
+			ContentType:     ct,
+			Binary:          true,
+			FreshAsOf:       fmtTime(s.FreshAsOf),
+			ChangedSince:    fmtTime(s.ChangedSince),
+			SourceAsOf:      fmtTime(s.SourceAsOf),
+			SourceAsOfBasis: s.SourceAsOfBasis,
+			FreshnessTier:   freshTier,
+			Silent:          silent,
+			Stale:           store.Stale(m, s),
+			Exposure:        exposure,
+			Framing:         FramingNone,
+			Bytes:           len(content),
+			TokensEstimate:  0,
+			Truncated:       false,
+			Content:         "",
 		}
 	}
-	if maxBytes <= 0 {
-		maxBytes = DefaultMaxBytes
-	}
-	if start < 0 {
-		start = 0
-	}
-	if start > len(content) {
-		start = len(content)
-	}
-	end := min(start+maxBytes, len(content))
+	slice, truncated := sliceUTF8(content, start, maxBytes)
 	return Envelope{
-		LastAttempt:    fmtTime(s.LastAttempt),
-		NextAttempt:    fmtTime(s.NextAttempt),
-		Errors:         s.Errors,
-		URI:            uri,
-		Source:         m.Source,
-		SHA256:         digest,
-		ContentType:    ct,
-		FreshAsOf:      fmtTime(s.FreshAsOf),
-		ChangedSince:   fmtTime(s.ChangedSince),
-		Stale:          store.Stale(m, s),
-		Exposure:       exposure,
-		Bytes:          len(content),
-		TokensEstimate: Estimate(len(content)),
-		Truncated:      start > 0 || end < len(content),
-		Content:        string(content[start:end]),
+		Schema:          SchemaVersion,
+		LastAttempt:     fmtTime(s.LastAttempt),
+		NextAttempt:     fmtTime(s.NextAttempt),
+		Errors:          s.Errors,
+		URI:             uri,
+		Source:          m.Source,
+		SHA256:          digest,
+		ContentType:     ct,
+		FreshAsOf:       fmtTime(s.FreshAsOf),
+		ChangedSince:    fmtTime(s.ChangedSince),
+		SourceAsOf:      fmtTime(s.SourceAsOf),
+		SourceAsOfBasis: s.SourceAsOfBasis,
+		FreshnessTier:   freshTier,
+		Silent:          silent,
+		Stale:           store.Stale(m, s),
+		Exposure:        exposure,
+		Framing:         FramingNone,
+		Bytes:           len(content),
+		TokensEstimate:  Estimate(len(slice)),
+		Truncated:       truncated,
+		Content:         string(slice),
 	}
 }
 

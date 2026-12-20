@@ -334,19 +334,28 @@ send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVer
 recv()
 send({"jsonrpc": "2.0", "method": "notifications/initialized"})
 
+def unwrap(blocks):
+    meta = json.loads(blocks[0]["text"])
+    assert meta["framing"] == "delimited" and meta["delimiter_id"], meta
+    nonce = meta["delimiter_id"]
+    fenced = blocks[1]["text"]
+    open_tag = f'<tided-data id="{nonce}">\n'
+    close_tag = f'\n</tided-data id="{nonce}">'
+    return meta, fenced[fenced.index(open_tag) + len(open_tag):fenced.rindex(close_tag)]
+
 send({"jsonrpc": "2.0", "id": 2, "method": "resources/read", "params": {"uri": "tided://statutory-fixture/downloads/index"}})
 res_full = recv()
-env_full = json.loads(res_full["result"]["contents"][0]["text"])
+env_full, body_full = unwrap(res_full["result"]["contents"])
 assert env_full["uri"] == "tided://statutory-fixture/downloads/index", env_full
 assert env_full["fresh_as_of"] and env_full["changed_since"] and not env_full["stale"], env_full
 assert not env_full["truncated"], env_full
-assert want_zip2 in env_full["content"], env_full["content"]
+assert want_zip2 in body_full, body_full
 
 send({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "tided_read", "arguments": {"module": "downloads", "max_bytes": 120}}})
 res_bounded = recv()
-env_bounded = json.loads(res_bounded["result"]["content"][0]["text"])
+env_bounded, body_bounded = unwrap(res_bounded["result"]["content"])
 assert env_bounded["truncated"] is True, env_bounded
-assert len(env_bounded["content"].encode("utf-8")) <= 120, env_bounded
+assert len(body_bounded.encode("utf-8")) <= 120, body_bounded
 assert env_bounded["fresh_as_of"] and env_bounded["changed_since"], env_bounded
 
 proc.stdin.close()
