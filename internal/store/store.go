@@ -82,15 +82,29 @@ type Module struct {
 }
 
 type State struct {
-	NextAttempt  time.Time `json:"next_attempt,omitempty"`
-	LastAttempt  time.Time `json:"last_attempt"`
-	LastSuccess  time.Time `json:"last_success"`
-	FreshAsOf    time.Time `json:"fresh_as_of"`
-	ChangedSince time.Time `json:"changed_since"` // when the content last differed from the version before it
-	Versions     int       `json:"versions"`      // versions written since the module was added; retention does not lower it
-	Errors       []string  `json:"errors,omitempty"`
-	ETag         string    `json:"etag,omitempty"`
-	LastModified string    `json:"last_modified,omitempty"`
+	NextAttempt         time.Time `json:"next_attempt,omitempty"`
+	LastAttempt         time.Time `json:"last_attempt"`
+	LastSuccess         time.Time `json:"last_success"`
+	FreshAsOf           time.Time `json:"fresh_as_of"`
+	ChangedSince        time.Time `json:"changed_since"` // when the content last differed from the version before it
+	SourceAsOf          time.Time `json:"source_as_of,omitempty"`
+	SourceAsOfBasis     string    `json:"source_as_of_basis,omitempty"`
+	InvalidatedAt       time.Time `json:"invalidated_at,omitempty"`
+	InvalidatedBy       string    `json:"invalidated_by,omitempty"`
+	EventSeq            uint64    `json:"event_seq,omitempty"`
+	Versions            int       `json:"versions"` // versions written since the module was added; retention does not lower it
+	ConsecutiveFailures int       `json:"consecutive_failures,omitempty"`
+	Errors              []string  `json:"errors,omitempty"`
+	ETag                string    `json:"etag,omitempty"`
+	LastModified        string    `json:"last_modified,omitempty"`
+}
+
+// PutMeta holds optional HTTP validator and source-clock metadata persisted beside a stored snapshot.
+type PutMeta struct {
+	ETag            string
+	LastModified    string
+	SourceAsOf      time.Time
+	SourceAsOfBasis string
 }
 
 type entry struct {
@@ -393,6 +407,7 @@ func RecordAttempt(project, name string, err error) {
 	s := GetState(project, name)
 	s.LastAttempt = time.Now().UTC()
 	if err != nil {
+		s.ConsecutiveFailures++
 		s.Errors = append(s.Errors, time.Now().UTC().Format(time.RFC3339)+" "+err.Error())
 		if len(s.Errors) > 5 {
 			s.Errors = s.Errors[len(s.Errors)-5:]
@@ -419,6 +434,15 @@ func PutFiles(project, name string, files []File) (changed bool, err error) {
 // or not, so a store holding more versions than the limit is trimmed on the next fetch.
 // State.Versions keeps counting versions written; pruning does not lower it.
 func PutFilesWithValidators(project, name string, files []File, etag, lastModified string) (changed bool, err error) {
+	return PutFilesWithMeta(project, name, files, PutMeta{
+		ETag:         etag,
+		LastModified: lastModified,
+	})
+}
+
+// PutFilesWithMeta stores a version holding every file given and persists HTTP validators and
+// optional source-authored clock metadata (e.g., Reader.Output.SourceAsOf).
+func PutFilesWithMeta(project, name string, files []File, meta PutMeta) (changed bool, err error) {
 	unlock, err := lockState(project, name)
 	if err != nil {
 		return false, err
@@ -477,9 +501,14 @@ func PutFilesWithValidators(project, name string, files []File, etag, lastModifi
 	}
 	s.NextAttempt = time.Time{}
 	s.LastAttempt, s.LastSuccess, s.FreshAsOf = now, now, now
+	s.ConsecutiveFailures = 0
 	s.Errors = nil
-	s.ETag = strings.TrimSpace(etag)
-	s.LastModified = strings.TrimSpace(lastModified)
+	s.ETag = strings.TrimSpace(meta.ETag)
+	s.LastModified = strings.TrimSpace(meta.LastModified)
+	if !meta.SourceAsOf.IsZero() {
+		s.SourceAsOf = meta.SourceAsOf.UTC()
+		s.SourceAsOfBasis = strings.TrimSpace(meta.SourceAsOfBasis)
+	}
 	if err := putState(project, name, s); err != nil {
 		return changed, err
 	}
@@ -511,6 +540,7 @@ func TouchNotModified(project, name, etag, lastModified string) error {
 	s := GetState(project, name)
 	s.NextAttempt = time.Time{}
 	s.LastAttempt, s.LastSuccess, s.FreshAsOf = now, now, now
+	s.ConsecutiveFailures = 0
 	s.Errors = nil
 	if v := strings.TrimSpace(etag); v != "" {
 		s.ETag = v
@@ -650,8 +680,36 @@ func Latest(project, name string) ([]byte, string, error) {
 	return b, "text/plain", nil
 }
 
-// Stale reports whether the module has recorded fetch errors or its last success is older than its schedule.
+// EvaluateFreshness compiles and evaluates m.Freshness at now against state s.
+// When m.Freshness is nil, it still returns a compiled 24x7 evaluation using m.Schedule.
+func EvaluateFreshness(m Module, s State, now time.Time) freshness.EvalResult {
+	sched, _ := time.ParseDuration(m.Schedule)
+	comp, err := freshness.Compile(m.Freshness, sched)
+	if err != nil {
+		comp, _ = freshness.Compile(nil, sched)
+	}
+	verTime, _ := LatestVersionTime(m.Project, m.Name)
+	return comp.Evaluate(freshness.EvalInput{
+		Now:                 now.UTC(),
+		Schedule:            sched,
+		FreshAsOf:           s.FreshAsOf,
+		ChangedSince:        s.ChangedSince,
+		VersionCapturedAt:   verTime,
+		SourceAsOf:          s.SourceAsOf,
+		LastAttempt:         s.LastAttempt,
+		InvalidatedAt:       s.InvalidatedAt,
+		HasErrors:           len(s.Errors) > 0,
+		ConsecutiveFailures: s.ConsecutiveFailures,
+	})
+}
+
+// Stale reports whether the module should be treated as stale. When [module.freshness] is
+// configured, staleness follows the 63-bit active-window evaluation (so closed windows hold fresh
+// snapshots without false STALE alerts); otherwise it uses schedule elapsed time and errors.
 func Stale(m Module, s State) bool {
+	if m.Freshness != nil {
+		return EvaluateFreshness(m, s, time.Now().UTC()).Tier != freshness.TierFresh
+	}
 	if len(s.Errors) > 0 {
 		return true
 	}
@@ -660,6 +718,25 @@ func Stale(m Module, s State) bool {
 		return true
 	}
 	return time.Since(s.LastSuccess) > d
+}
+
+// IsDue reports whether the keeper should poll module m at now. Respects [module.freshness]
+// active windows, background_refresh, hold_for, retry pacing, and explicit NextAttempt backoff.
+func IsDue(m Module, s State, now time.Time) bool {
+	if !s.NextAttempt.IsZero() && s.NextAttempt.After(now) {
+		return false
+	}
+	if m.Freshness != nil {
+		return EvaluateFreshness(m, s, now).ShouldPoll
+	}
+	if len(s.Errors) > 0 {
+		return true
+	}
+	d, err := time.ParseDuration(m.Schedule)
+	if err != nil || s.LastSuccess.IsZero() {
+		return true
+	}
+	return now.Sub(s.LastSuccess) > d
 }
 
 // LatestMeta returns the SHA-256 hex digest and byte length of the latest stored content

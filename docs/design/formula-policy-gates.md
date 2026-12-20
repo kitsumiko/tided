@@ -37,7 +37,7 @@ rule interpreters or hard-coded heuristics inside `tided`, this slice exposes:
 ## 2. Public Contract Basis
 
 - `graphula/v1` formula graph JSON IR and `graphula batch` JSONL input contract:
-  <https://github.com/VeronAImars/graphula> (Apache-2.0).
+  <https://github.com/Graphula-io/graphula> (Apache-2.0).
 - `tided.page-components/v1` coverage states (`complete`, `partial`, `unsupported`, `unavailable`,
   `not_requested`): [page-components.md](page-components.md).
 - `tided.capture-package/v1` and `tided.redirect-trace/v1`:

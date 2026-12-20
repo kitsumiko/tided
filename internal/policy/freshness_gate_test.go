@@ -364,3 +364,67 @@ silence_factor = 2.0
 		}
 	}
 }
+
+func TestSourceAsOfPersistedAndOffHoursIsDueConsistency(t *testing.T) {
+	t.Setenv("TIDED_HOME", t.TempDir())
+	m := store.Module{
+		Project:  "wireproj",
+		Name:     "dated-doc",
+		Source:   "https://example.org/doc.pdf",
+		Schedule: "1h",
+		Shape:    "raw",
+		Freshness: &freshness.Config{
+			Timezone: "UTC",
+			Days:     []string{"Mon", "Tue", "Wed", "Thu", "Fri"},
+			Hours:    []string{"09:00-17:00"},
+			FreshFor: "2h",
+		},
+	}
+	if err := store.Add(m); err != nil {
+		t.Fatalf("store.Add: %v", err)
+	}
+	srcTime := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	if _, err := store.PutFilesWithMeta("wireproj", "dated-doc", []store.File{
+		{Path: store.Path, Content: []byte("parsed pdf body\n"), MIMEType: "text/plain"},
+	}, store.PutMeta{
+		ETag:            `"v1"`,
+		SourceAsOf:      srcTime,
+		SourceAsOfBasis: "pdf_mod_date",
+	}); err != nil {
+		t.Fatalf("PutFilesWithMeta: %v", err)
+	}
+
+	st := store.GetState("wireproj", "dated-doc")
+	if !st.SourceAsOf.Equal(srcTime) || st.SourceAsOfBasis != "pdf_mod_date" {
+		t.Fatalf("SourceAsOf not persisted: %+v", st)
+	}
+
+	// Simulate Sunday (off-hours) right after Friday close: IsDue must be false, and stale/freshness_tier must agree.
+	sunday := time.Date(2026, 12, 20, 14, 0, 0, 0, time.UTC)
+	st.FreshAsOf = time.Date(2026, 12, 18, 16, 30, 0, 0, time.UTC)
+	st.LastSuccess = st.FreshAsOf
+	if store.IsDue(m, st, sunday) {
+		t.Fatalf("store.IsDue returned true during closed Sunday window")
+	}
+
+	// Feature extraction must emit non-nil source_age_s and consistent stale=false when freshness_tier=fresh.
+	row := extractModuleAt(m, time.Now().UTC().Add(2*time.Minute))
+	if row.Params["source_age_s"] == nil {
+		t.Fatalf("expected non-nil source_age_s when SourceAsOf is persisted")
+	}
+	if row.Circumstances["freshness_tier"] == freshness.TierFresh && row.Circumstances["stale"] != "false" {
+		t.Fatalf("contradictory freshness_tier=%q and stale=%q", row.Circumstances["freshness_tier"], row.Circumstances["stale"])
+	}
+
+	// Verify Uncertainty field survives ProjectRow when matching a graph param.
+	row.Uncertainty = map[string]string{"active_age_s": "600", "unreferenced": "99"}
+	graphPath := filepath.Join("..", "..", "examples", "policy-gate", "freshness-policy.graphula.json")
+	spec, err := LoadGraphSpec(graphPath)
+	if err != nil {
+		t.Fatalf("LoadGraphSpec: %v", err)
+	}
+	proj := ProjectRow(row, spec)
+	if proj.Uncertainty["active_age_s"] != "600" || proj.Uncertainty["unreferenced"] != "" {
+		t.Fatalf("ProjectRow uncertainty mismatch: %+v", proj.Uncertainty)
+	}
+}

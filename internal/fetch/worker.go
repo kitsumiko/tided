@@ -71,14 +71,17 @@ type WorkerFile struct {
 
 // WorkerResponse is returned as JSON on stdout by the isolated fetch-worker subprocess.
 type WorkerResponse struct {
-	Files        []WorkerFile `json:"files,omitempty"`
-	FinalURL     string       `json:"final_url,omitempty"`
-	ContentType  string       `json:"content_type,omitempty"`
-	RawBytes     int          `json:"raw_bytes,omitempty"`
-	NotModified  bool         `json:"not_modified,omitempty"`
-	ETag         string       `json:"etag,omitempty"`
-	LastModified string       `json:"last_modified,omitempty"`
-	Error        string       `json:"error,omitempty"`
+	Files           []WorkerFile `json:"files,omitempty"`
+	FinalURL        string       `json:"final_url,omitempty"`
+	ContentType     string       `json:"content_type,omitempty"`
+	RawBytes        int          `json:"raw_bytes,omitempty"`
+	NotModified     bool         `json:"not_modified,omitempty"`
+	ETag            string       `json:"etag,omitempty"`
+	LastModified    string       `json:"last_modified,omitempty"`
+	SourceAsOf      string       `json:"source_as_of,omitempty"`
+	SourceAsOfBasis string       `json:"source_as_of_basis,omitempty"`
+	ReaderTruncated bool         `json:"reader_truncated,omitempty"`
+	Error           string       `json:"error,omitempty"`
 }
 
 // ToStoreFiles converts worker files into store.File slices for atomic storage by the daemon.
@@ -268,6 +271,7 @@ func ExecuteWorkerWithClient(ctx context.Context, c *Client, req WorkerRequest) 
 			MIMEType: ct,
 			URL:      finalURL,
 			MaxBytes: maxBytes,
+			MaxPages: req.MaxPages,
 			Options:  req.ReaderOptions,
 		})
 		if rErr != nil {
@@ -292,12 +296,15 @@ func ExecuteWorkerWithClient(ctx context.Context, c *Client, req WorkerRequest) 
 			files = append(files, WorkerFile{Path: "screenshot.png", Content: shotBytes, MIMEType: "image/png"})
 		}
 		return WorkerResponse{
-			Files:        files,
-			FinalURL:     finalURL,
-			ContentType:  rOut.MIMEType,
-			RawBytes:     len(body),
-			ETag:         etag,
-			LastModified: lastModified,
+			Files:           files,
+			FinalURL:        finalURL,
+			ContentType:     rOut.MIMEType,
+			RawBytes:        len(body),
+			ETag:            etag,
+			LastModified:    lastModified,
+			SourceAsOf:      rOut.SourceAsOf,
+			SourceAsOfBasis: rOut.SourceAsOfBasis,
+			ReaderTruncated: rOut.Truncated,
 		}
 	}
 

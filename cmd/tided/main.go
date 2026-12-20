@@ -181,12 +181,13 @@ func fetchDue(project string, force bool) error {
 	var failures []error
 	mods, _ := store.List(project)
 	keyLimits := map[string]int{}
+	now := time.Now().UTC()
 	for _, m := range mods {
 		if m.Shape == "folder" || m.Shape == "news" {
 			continue
 		}
 		st := store.GetState(m.Project, m.Name)
-		if !force && !store.Stale(m, st) {
+		if !force && !store.IsDue(m, st, now) {
 			continue
 		}
 		k := workerDedupeKeyWithState(m, st)
@@ -202,11 +203,11 @@ func fetchDue(project string, force bool) error {
 	cache := map[string]got{}
 	for _, m := range mods {
 		st := store.GetState(m.Project, m.Name)
-		if m.Shape == "news" && st.NextAttempt.After(time.Now()) {
+		if m.Shape == "news" && st.NextAttempt.After(now) {
 			failures = append(failures, fmt.Errorf("%s/%s: retry deferred until %s", m.Project, m.Name, st.NextAttempt.Format(time.RFC3339)))
 			continue
 		}
-		if !force && !store.Stale(m, st) {
+		if !force && !store.IsDue(m, st, now) {
 			continue
 		}
 		var changed bool
@@ -242,7 +243,18 @@ func fetchDue(project string, force bool) error {
 					store.RecordAttempt(m.Project, m.Name, err)
 				}
 			} else {
-				changed, err = store.PutFilesWithValidators(m.Project, m.Name, g.resp.ToStoreFiles(), g.resp.ETag, g.resp.LastModified)
+				var srcAsOf time.Time
+				if g.resp.SourceAsOf != "" {
+					if parsed, perr := time.Parse(time.RFC3339, g.resp.SourceAsOf); perr == nil {
+						srcAsOf = parsed.UTC()
+					}
+				}
+				changed, err = store.PutFilesWithMeta(m.Project, m.Name, g.resp.ToStoreFiles(), store.PutMeta{
+					ETag:            g.resp.ETag,
+					LastModified:    g.resp.LastModified,
+					SourceAsOf:      srcAsOf,
+					SourceAsOfBasis: g.resp.SourceAsOfBasis,
+				})
 			}
 		}
 		switch {

@@ -35,6 +35,7 @@ type FeatureRow struct {
 	ID            string             `json:"id"`
 	Circumstances map[string]string  `json:"circumstances"`
 	Params        map[string]*string `json:"params"`
+	Uncertainty   map[string]string  `json:"uncertainty,omitempty"`
 }
 
 // MarshalCompact encodes one FeatureRow as a single deterministic JSON line (with trailing newline).
@@ -112,6 +113,17 @@ func ProjectRow(row FeatureRow, specs ...GraphSpec) FeatureRow {
 			out.Params[k] = v
 		} else {
 			out.Params[k] = nil
+		}
+	}
+	if len(row.Uncertainty) > 0 {
+		u := make(map[string]string, len(paramNames))
+		for _, k := range paramNames {
+			if v, ok := row.Uncertainty[k]; ok {
+				u[k] = v
+			}
+		}
+		if len(u) > 0 {
+			out.Uncertainty = u
 		}
 	}
 	return out
@@ -227,14 +239,22 @@ func extractModuleAt(m store.Module, now time.Time) FeatureRow {
 	}
 	verTime, _ := store.LatestVersionTime(m.Project, m.Name)
 	fEval := compFresh.Evaluate(freshness.EvalInput{
-		Now:               now,
-		Schedule:          sched,
-		FreshAsOf:         st.FreshAsOf,
-		ChangedSince:      st.ChangedSince,
-		VersionCapturedAt: verTime,
-		LastAttempt:       st.LastAttempt,
-		HasErrors:         len(st.Errors) > 0,
+		Now:                 now,
+		Schedule:            sched,
+		FreshAsOf:           st.FreshAsOf,
+		ChangedSince:        st.ChangedSince,
+		VersionCapturedAt:   verTime,
+		SourceAsOf:          st.SourceAsOf,
+		LastAttempt:         st.LastAttempt,
+		InvalidatedAt:       st.InvalidatedAt,
+		HasErrors:           len(st.Errors) > 0,
+		ConsecutiveFailures: st.ConsecutiveFailures,
 	})
+
+	isStale := fEval.Tier != freshness.TierFresh
+	if m.Freshness == nil {
+		isStale = store.Stale(m, st)
+	}
 
 	circ := map[string]string{
 		"shape":                   m.Shape,
@@ -244,7 +264,7 @@ func extractModuleAt(m store.Module, now time.Time) FeatureRow {
 		"coverage_status":         "unparsed",
 		"redirect_trace_captured": "false",
 		"screenshot_captured":     boolStr(pathSet["screenshot.png"]),
-		"stale":                   boolStr(store.Stale(m, st)),
+		"stale":                   boolStr(isStale),
 		"has_errors":              boolStr(len(st.Errors) > 0),
 		"has_changed":             boolStr(!st.ChangedSince.IsZero()),
 		"freshness_tier":          fEval.Tier,
@@ -254,21 +274,35 @@ func extractModuleAt(m store.Module, now time.Time) FeatureRow {
 		"silent":                  boolStr(fEval.Silent),
 	}
 
-	var freshAgeS, activeAgeS *string
+	var freshAgeS, activeAgeS, sourceAgeS *string
 	if fEval.FreshAge != nil {
 		freshAgeS = int64Ptr(int64(*fEval.FreshAge / time.Second))
 	}
 	if fEval.ActiveAge != nil {
 		activeAgeS = int64Ptr(int64(*fEval.ActiveAge / time.Second))
 	}
+	if fEval.SourceAge != nil {
+		ageSec := int64(*fEval.SourceAge / time.Second)
+		if ageSec < 0 {
+			ageSec = 0
+		}
+		sourceAgeS = int64Ptr(ageSec)
+	} else if !st.SourceAsOf.IsZero() {
+		ageSec := int64(now.Sub(st.SourceAsOf) / time.Second)
+		if ageSec < 0 {
+			ageSec = 0
+		}
+		sourceAgeS = int64Ptr(ageSec)
+	}
 
 	params := map[string]*string{
 		"versions":                    intPtr(st.Versions),
 		"error_count":                 intPtr(len(st.Errors)),
+		"consecutive_failures":        intPtr(st.ConsecutiveFailures),
 		"active_window_mask":          uint64Ptr(fEval.PackedMask),
 		"fresh_age_s":                 freshAgeS,
 		"active_age_s":                activeAgeS,
-		"source_age_s":                nil,
+		"source_age_s":                sourceAgeS,
 		"http_status":                 nil,
 		"raw_bytes":                   nil,
 		"components_emitted":          nil,
