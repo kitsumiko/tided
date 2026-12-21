@@ -531,11 +531,12 @@ func main() {
 		}
 		fmt.Printf("project %s: %d modules from %s\n", m.Project.Name, len(mods), m.Path)
 		fetchErr := fetchDueWithOptions(FetchOptions{
-			Project:     m.Project.Name,
-			Force:       *force,
-			Concurrency: *conc,
-			Shard:       sh,
-			Quiet:       *quiet,
+			Project:       m.Project.Name,
+			Force:         *force,
+			Concurrency:   *conc,
+			Shard:         sh,
+			IgnoreBackoff: true,
+			Quiet:         *quiet,
 		})
 		if fetchErr != nil {
 			fmt.Fprintln(os.Stderr, fetchErr)
