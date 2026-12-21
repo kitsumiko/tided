@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -146,5 +147,47 @@ func TestIsDueWithLeadPreventsFixedTickStaleGap(t *testing.T) {
 	stBackoff.NextAttempt = base.Add(10 * time.Second)
 	if store.IsDueWithLead(m, stBackoff, base.Add(1995*time.Millisecond), lead) {
 		t.Fatalf("IsDueWithLead must respect NextAttempt backoff")
+	}
+}
+
+func TestFetchDueHonorsBackoffUnlessIgnoreBackoffSet(t *testing.T) {
+	t.Setenv("TIDED_HOME", t.TempDir())
+	m := store.Module{Project: "bp", Name: "failing", Source: "https://example.invalid/fail", Schedule: "1h", Shape: "page"}
+	if err := store.Add(m); err != nil {
+		t.Fatal(err)
+	}
+	store.RecordAttempt(m.Project, m.Name, fmt.Errorf("upstream 503"))
+	st := store.GetState(m.Project, m.Name)
+	if st.Failures != 1 || !st.NextAttempt.After(time.Now().UTC()) {
+		t.Fatalf("expected active backoff after error, got %+v", st)
+	}
+
+	calls := 0
+	orig := runFetchWorker
+	runFetchWorker = func(_ context.Context, _ fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		calls++
+		return fetch.WorkerResponse{
+			Files: []fetch.WorkerFile{{Path: store.Path, Content: []byte("ok"), MIMEType: "text/plain"}},
+		}, nil
+	}
+	t.Cleanup(func() { runFetchWorker = orig })
+
+	// Scheduled daemon/fetch sweep must skip the backed-off module.
+	if err := fetchDueWithOptions(FetchOptions{Project: "bp", Quiet: true}); err != nil {
+		t.Fatalf("scheduled sweep error: %v", err)
+	}
+	if calls != 0 {
+		t.Fatalf("scheduled sweep fetched backed-off module %d times, want 0", calls)
+	}
+
+	// Explicit tided sync (IgnoreBackoff=true) must retry the failed module immediately.
+	if err := fetchDueWithOptions(FetchOptions{Project: "bp", IgnoreBackoff: true, Quiet: true}); err != nil {
+		t.Fatalf("sync sweep error: %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("sync sweep with IgnoreBackoff fetched %d times, want 1", calls)
+	}
+	if st := store.GetState(m.Project, m.Name); st.Failures != 0 || !st.NextAttempt.IsZero() {
+		t.Fatalf("expected backoff cleared after sync recovery, got %+v", st)
 	}
 }

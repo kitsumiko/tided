@@ -28,9 +28,10 @@ type FetchOptions struct {
 	Force       bool
 	Concurrency int
 	Shard       store.Shard
-	Pool        *fetch.WorkerPool // optional long-lived warm pool (reused across daemon ticks)
-	DueLeadTime time.Duration     // optional daemon lookahead so fixed-tick polls refresh before expiry
-	Quiet       bool
+	Pool          *fetch.WorkerPool // optional long-lived warm pool (reused across daemon ticks)
+	DueLeadTime   time.Duration     // optional daemon lookahead so fixed-tick polls refresh before expiry
+	IgnoreBackoff bool              // explicit operator sync bypasses non-news retry backoff
+	Quiet         bool
 }
 
 func envConcurrency() int {
@@ -166,7 +167,11 @@ func fetchDueWithOptions(opts FetchOptions) error {
 			failures = append(failures, fmt.Errorf("%s/%s: retry deferred until %s", m.Project, m.Name, st.NextAttempt.Format(time.RFC3339)))
 			continue
 		}
-		if !opts.Force && !store.IsDueWithLead(m, st, now, opts.DueLeadTime) {
+		stForDue := st
+		if opts.IgnoreBackoff {
+			stForDue.NextAttempt = time.Time{}
+		}
+		if !opts.Force && !store.IsDueWithLead(m, stForDue, now, opts.DueLeadTime) {
 			continue
 		}
 		due = append(due, dueItem{mod: m, st: st})
