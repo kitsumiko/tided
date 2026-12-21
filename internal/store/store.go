@@ -735,6 +735,15 @@ func Stale(m Module, s State) bool {
 // IsDue reports whether the keeper should poll module m at now. Respects [module.freshness]
 // active windows, background_refresh, hold_for, retry pacing, and explicit NextAttempt backoff.
 func IsDue(m Module, s State, now time.Time) bool {
+	return IsDueWithLead(m, s, now, 0)
+}
+
+// IsDueWithLead reports whether the keeper should poll module m at now, allowing a proactive
+// lookahead of up to lead (capped at half the module's schedule) for plain schedule-driven
+// modules so fixed-tick daemons refresh before a module slips into STALE between ticks.
+// Modules with an explicit [module.freshness] contract always evaluate at exact now so
+// active-window boundaries are never crossed early.
+func IsDueWithLead(m Module, s State, now time.Time, lead time.Duration) bool {
 	if !s.NextAttempt.IsZero() && s.NextAttempt.After(now) {
 		return false
 	}
@@ -747,6 +756,15 @@ func IsDue(m Module, s State, now time.Time) bool {
 	d, err := time.ParseDuration(m.Schedule)
 	if err != nil || s.LastSuccess.IsZero() {
 		return true
+	}
+	if lead > 0 {
+		maxLead := d / 2
+		if maxLead <= 0 {
+			lead = 0
+		} else if lead > maxLead {
+			lead = maxLead
+		}
+		return now.Sub(s.LastSuccess)+lead > d
 	}
 	return now.Sub(s.LastSuccess) > d
 }

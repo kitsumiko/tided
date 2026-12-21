@@ -122,3 +122,29 @@ func TestConcurrentWarmPoolIsolationShardingAnd304(t *testing.T) {
 		}
 	}
 }
+
+func TestIsDueWithLeadPreventsFixedTickStaleGap(t *testing.T) {
+	base := time.Date(2026, 12, 21, 1, 0, 0, 5_000_000, time.UTC) // finished 5ms after tick 0
+	m := store.Module{Project: "p", Name: "m", Source: "https://example.com", Schedule: "2s", Shape: "page"}
+	st := store.State{LastSuccess: base, FreshAsOf: base}
+	lead := 900 * time.Millisecond // 90% of a 1s daemon tick
+
+	// Tick +1s: age = 0.995s -> not due (avoids over-polling every tick).
+	if store.IsDueWithLead(m, st, base.Add(995*time.Millisecond), lead) {
+		t.Fatalf("module should not be due at 0.995s on a 2s schedule")
+	}
+	// Tick +2s: age = 1.995s -> MUST be due with daemon lead so it refreshes BEFORE going STALE at 2.000s.
+	if !store.IsDueWithLead(m, st, base.Add(1995*time.Millisecond), lead) {
+		t.Fatalf("module must be due at 1.995s with 900ms daemon lead to prevent stale gap")
+	}
+	// Manual tided fetch (lead=0) stays strictly > schedule.
+	if store.IsDue(m, st, base.Add(1995*time.Millisecond)) {
+		t.Fatalf("manual IsDue (lead=0) should not fire before 2.000s")
+	}
+	// Explicit NextAttempt backoff must still be honored even with lead.
+	stBackoff := st
+	stBackoff.NextAttempt = base.Add(10 * time.Second)
+	if store.IsDueWithLead(m, stBackoff, base.Add(1995*time.Millisecond), lead) {
+		t.Fatalf("IsDueWithLead must respect NextAttempt backoff")
+	}
+}

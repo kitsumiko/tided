@@ -380,6 +380,7 @@ func main() {
 		signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 		ticker := time.NewTicker(*tick)
 		defer ticker.Stop()
+		leadTime := (*tick * 9) / 10
 		runTick := func() {
 			if scope == "" {
 				if err := upkeep.Tick(store.Root()); err != nil {
@@ -391,6 +392,7 @@ func main() {
 				Concurrency: *conc,
 				Shard:       sh,
 				Pool:        pool,
+				DueLeadTime: leadTime,
 				Quiet:       *quiet,
 			})
 		}
